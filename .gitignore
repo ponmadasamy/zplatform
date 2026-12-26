@@ -60,3 +60,10 @@ build/.zplatform-last-build
 # Generated / local overlays
 *.overlay.local
 .conf.local
+
+# Local scratch (checklists, agent notes)
+.tmp/
+
+# Global ignore hides .github/; keep CI workflows tracked in this repo
+!.github/
+!.github/**

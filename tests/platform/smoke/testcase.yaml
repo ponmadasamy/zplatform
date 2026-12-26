@@ -3,7 +3,9 @@ tests:
     tags: zplatform
     platform_allow:
       - stm3210e_eval
+      - lp_cc2652rb
       - native_sim
     integration_platforms:
       - stm3210e_eval
+      - lp_cc2652rb
     harness: ztest
