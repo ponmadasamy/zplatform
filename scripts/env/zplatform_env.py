@@ -23,10 +23,53 @@ from dataclasses import dataclass, field, asdict
 from pathlib import Path
 from typing import Any, Optional
 
+_ENV_DIR = Path(__file__).resolve().parent
+if str(_ENV_DIR) not in sys.path:
+    sys.path.insert(0, str(_ENV_DIR))
+
 try:
     import yaml
 except ImportError:  # bootstrap before requirements install
     yaml = None  # type: ignore
+
+try:
+    from host_pre import (
+        ensure_host_python_installed,
+        ensure_host_tools,
+        python_usable,
+        recreate_venv_if_broken,
+        refresh_windows_path,
+    )
+    from host_probes import (
+        cubeprogrammer_bin,
+        elevate_windows_probe_install,
+        ensure_probes,
+        install_windows_probe_drivers,
+        needs_windows_driver_install,
+        windows_is_admin,
+        print_probe_status,
+        probe_bin_dirs,
+        require_board_flash_tools,
+    )
+except ImportError:  # imported as scripts.env.host_pre
+    from scripts.env.host_pre import (  # type: ignore
+        ensure_host_python_installed,
+        ensure_host_tools,
+        python_usable,
+        recreate_venv_if_broken,
+        refresh_windows_path,
+    )
+    from scripts.env.host_probes import (  # type: ignore
+        cubeprogrammer_bin,
+        elevate_windows_probe_install,
+        ensure_probes,
+        install_windows_probe_drivers,
+        needs_windows_driver_install,
+        windows_is_admin,
+        print_probe_status,
+        probe_bin_dirs,
+        require_board_flash_tools,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -53,6 +96,13 @@ def venv_python() -> Path:
     if os.name == "nt":
         return venv_dir() / "Scripts" / "python.exe"
     return venv_dir() / "bin" / "python"
+
+
+def venv_is_usable(cfg: Optional[dict[str, Any]] = None) -> bool:
+    need = "3.12"
+    if cfg is not None:
+        need = required_python_min(cfg)
+    return python_usable(venv_python(), tuple(int(x) for x in need.split(".")[:2]))  # type: ignore[arg-type]
 
 
 def venv_west() -> Path:
@@ -237,7 +287,13 @@ def run(
 
 
 def which(name: str) -> Optional[str]:
-    return shutil.which(name)
+    refresh_windows_path()
+    found = shutil.which(name)
+    if found:
+        return found
+    if os.name == "nt" and not name.lower().endswith(".exe"):
+        return shutil.which(name + ".exe")
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -264,12 +320,16 @@ def ensure_host_python(cfg: dict[str, Any]) -> None:
 
 def ensure_venv(cfg: dict[str, Any]) -> Path:
     ensure_host_python(cfg)
+    recreate_venv_if_broken(venv_dir(), required_python_min(cfg))
     py = venv_python()
     created = False
-    if not py.is_file():
+    if not py.is_file() or not python_usable(py):
         info(f"Creating project venv at {venv_dir()}")
+        if venv_dir().exists():
+            shutil.rmtree(venv_dir(), ignore_errors=True)
         venv.EnvBuilder(with_pip=True, clear=False).create(venv_dir())
         created = True
+        py = venv_python()
 
     # Only re-run pip when the venv is new or requirements.txt changed.
     # Avoids "Requirement already satisfied" spam on every build/flash.
@@ -747,6 +807,26 @@ def check_cmake(cfg: dict[str, Any]) -> ToolStatus:
         return ToolStatus("cmake", True, False, "version check failed", path)
 
 
+def check_named_tool(name: str, *, required: bool = True) -> ToolStatus:
+    path = which(name)
+    if not path and name == "7z":
+        seven = Path(r"C:\Program Files\7-Zip\7z.exe")
+        if seven.is_file():
+            path = str(seven)
+    if not path:
+        return ToolStatus(name, required, False, "not found")
+    try:
+        args = [path, "--version"] if name != "7z" else [path]
+        out = run(args, capture=True, check=False)
+        text = (out.stdout or out.stderr or "").strip().splitlines()
+        detail = text[0] if text else path
+        if out.returncode != 0:
+            return ToolStatus(name, required, False, detail or f"{name} --version failed", path)
+        return ToolStatus(name, required, True, detail, path)
+    except OSError:
+        return ToolStatus(name, required, False, "failed", path)
+
+
 def check_ninja() -> ToolStatus:
     path = which("ninja") or which("ninja.exe")
     if not path:
@@ -807,12 +887,34 @@ def check_gdb(sdk: SdkInfo) -> ToolStatus:
     return ToolStatus("gdb", False, False, "not found (needed for debug)")
 
 
+def sdk_openocd_path(sdk: Optional[SdkInfo] = None) -> Optional[str]:
+    found = which("openocd")
+    if found:
+        return found
+    sdk_path = sdk.path if sdk and sdk.path else os.environ.get("ZEPHYR_SDK_INSTALL_DIR")
+    if not sdk_path:
+        selected = None
+        try:
+            selected = select_sdk(load_toolchain())
+        except Exception:
+            selected = None
+        sdk_path = selected.path if selected else None
+    if sdk_path:
+        candidate = Path(sdk_path) / "hosttools" / "openocd" / "bin" / (
+            "openocd.exe" if os.name == "nt" else "openocd"
+        )
+        if candidate.is_file():
+            return str(candidate)
+    return None
+
+
 def check_flash_tools() -> dict[str, ToolStatus]:
+    openocd = sdk_openocd_path()
     return {
         "openocd": ToolStatus(
-            "openocd", False, bool(which("openocd")),
-            "found" if which("openocd") else "not found",
-            which("openocd"),
+            "openocd", False, bool(openocd),
+            openocd or "not found",
+            openocd,
         ),
         "st-flash": ToolStatus(
             "st-flash", False, bool(which("st-flash")),
@@ -821,9 +923,11 @@ def check_flash_tools() -> dict[str, ToolStatus]:
         ),
         "STM32_Programmer_CLI": ToolStatus(
             "STM32_Programmer_CLI", False,
-            bool(which("STM32_Programmer_CLI")),
-            "found" if which("STM32_Programmer_CLI") else "not found",
-            which("STM32_Programmer_CLI"),
+            cubeprogrammer_bin() is not None,
+            str(cubeprogrammer_bin() / ("STM32_Programmer_CLI.exe" if os.name == "nt" else "STM32_Programmer_CLI"))
+            if cubeprogrammer_bin()
+            else "not found",
+            str(cubeprogrammer_bin()) if cubeprogrammer_bin() else None,
         ),
         "JLinkExe": ToolStatus(
             "JLinkExe", False,
@@ -853,12 +957,34 @@ class EnvReport:
     cmake: ToolStatus
     ninja: ToolStatus
     git: ToolStatus
+    dtc: ToolStatus
+    gperf: ToolStatus
+    sevenzip: ToolStatus
     arm_gcc: ToolStatus
     gdb: ToolStatus
     flash_tools: dict[str, ToolStatus]
     manifest_ok: bool
     manifest_detail: str
     messages: list[str] = field(default_factory=list)
+
+
+def scoped_path_prefix(sdk: SdkInfo) -> str:
+    """PATH entries wrappers should prepend for this command."""
+    parts: list[str] = [str(venv_python().parent)]
+    if sdk.path:
+        sdk_openocd = Path(sdk.path) / "hosttools" / "openocd" / "bin"
+        if sdk_openocd.is_dir():
+            parts.append(str(sdk_openocd))
+    parts.extend(probe_bin_dirs())
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for part in parts:
+        key = part.rstrip("\\/").lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        ordered.append(part)
+    return os.pathsep.join(ordered)
 
 
 def build_scoped_env(ws: Path, sdk: SdkInfo) -> dict[str, str]:
@@ -873,6 +999,11 @@ def build_scoped_env(ws: Path, sdk: SdkInfo) -> dict[str, str]:
     env["ZEPHYR_TOOLCHAIN_VARIANT"] = "zephyr"
     if sdk.path:
         env["ZEPHYR_SDK_INSTALL_DIR"] = sdk.path
+        sdk_openocd = Path(sdk.path) / "hosttools" / "openocd" / "bin"
+        if sdk_openocd.is_dir():
+            env["PATH"] = str(sdk_openocd) + os.pathsep + env.get("PATH", "")
+    for probe_dir in probe_bin_dirs():
+        env["PATH"] = probe_dir + os.pathsep + env.get("PATH", "")
     vbindir = str(venv_python().parent)
     env["PATH"] = vbindir + os.pathsep + env.get("PATH", "")
     env["VIRTUAL_ENV"] = str(venv_dir())
@@ -896,6 +1027,9 @@ def gather_report(cfg: dict[str, Any], *, require_zephyr: bool = True) -> EnvRep
     cmake = check_cmake(cfg)
     ninja = check_ninja()
     git = check_git()
+    dtc = check_named_tool("dtc")
+    gperf = check_named_tool("gperf")
+    sevenzip = check_named_tool("7z", required=(os.name == "nt"))
     arm = check_arm_gcc(sdk)
     gdb = check_gdb(sdk)
     flash = check_flash_tools()
@@ -920,6 +1054,9 @@ def gather_report(cfg: dict[str, Any], *, require_zephyr: bool = True) -> EnvRep
         if not cmake.ok or not ninja.ok or not git.ok or not arm.ok:
             ready = False
             msgs.append("host/toolchain tool failure")
+        if not dtc.ok or not gperf.ok or (os.name == "nt" and not sevenzip.ok):
+            ready = False
+            msgs.append("host tool failure")
 
     return EnvReport(
         ready=ready,
@@ -935,6 +1072,9 @@ def gather_report(cfg: dict[str, Any], *, require_zephyr: bool = True) -> EnvRep
         cmake=cmake,
         ninja=ninja,
         git=git,
+        dtc=dtc,
+        gperf=gperf,
+        sevenzip=sevenzip,
         arm_gcc=arm,
         gdb=gdb,
         flash_tools=flash,
@@ -998,6 +1138,13 @@ def print_status(report: EnvReport, cfg: dict[str, Any]) -> None:
     print(f"  {report.ninja.detail} [{st(report.ninja.ok)}]")
     print("Git:")
     print(f"  {report.git.detail} [{st(report.git.ok)}]")
+    print("DTC:")
+    print(f"  {report.dtc.detail} [{st(report.dtc.ok)}]")
+    print("gperf:")
+    print(f"  {report.gperf.detail} [{st(report.gperf.ok)}]")
+    if os.name == "nt":
+        print("7-Zip:")
+        print(f"  {report.sevenzip.detail} [{st(report.sevenzip.ok)}]")
     print("ARM toolchain:")
     print(f"  {report.arm_gcc.detail} [{st(report.arm_gcc.ok)}]")
     print("GDB:")
@@ -1007,6 +1154,7 @@ def print_status(report: EnvReport, cfg: dict[str, Any]) -> None:
     for name, t in report.flash_tools.items():
         print(f"  {name:22}: {t.detail}")
     print()
+    print_probe_status(sdk_path=report.sdk.path)
     print("Environment:")
     print(f"  {'READY' if report.ready else 'NOT READY'}")
     print("========================================")
@@ -1067,6 +1215,14 @@ def print_flash_layout(build_dir: Path) -> int:
     print("Flash / code layout (from this build)")
     print("-------------------------------------")
 
+    def _parse_addr(tok: str) -> Optional[int]:
+        tok = tok.strip().strip("()")
+        maddr = re.search(r"0x[0-9a-fA-F]+|\d+", tok)
+        if not maddr:
+            return None
+        return int(maddr.group(0), 0)
+
+    flash_base = 0
     # Linker MEMORY FLASH line (what the "Memory region FLASH" summary uses).
     if linker.is_file():
         text = linker.read_text(encoding="utf-8", errors="replace")
@@ -1074,14 +1230,32 @@ def print_flash_layout(build_dir: Path) -> int:
             r"FLASH\s*\([^)]*\)\s*:\s*ORIGIN\s*=\s*\(([^)]+)\),\s*LENGTH\s*=\s*\(([^)]+)\)",
             text,
         )
+        origin_tok = None
         if m:
-            print(f"  Linker FLASH : ORIGIN = ({m.group(1).strip()})")
+            origin_tok = m.group(1).strip()
+            print(f"  Linker FLASH : ORIGIN = ({origin_tok})")
             print(f"                 LENGTH = ({m.group(2).strip()})")
         else:
             m2 = re.search(r"FLASH\s*\([^)]*\)\s*:\s*ORIGIN\s*=\s*([^,]+),\s*LENGTH\s*=\s*([^\n]+)", text)
             if m2:
-                print(f"  Linker FLASH : ORIGIN = {m2.group(1).strip()}")
+                origin_tok = m2.group(1).strip()
+                print(f"  Linker FLASH : ORIGIN = {origin_tok}")
                 print(f"                 LENGTH = {m2.group(2).strip()}")
+        if origin_tok:
+            parsed = _parse_addr(origin_tok)
+            if parsed is not None:
+                flash_base = parsed
+
+    dts_txt = ""
+    if dts.is_file():
+        dts_txt = dts.read_text(encoding="utf-8", errors="replace")
+        flash_reg = re.search(
+            r'soc-nv-flash"\s*;.*?reg\s*=\s*<\s*(0x[0-9a-fA-F]+|\d+)',
+            dts_txt,
+            re.S,
+        )
+        if flash_reg:
+            flash_base = int(flash_reg.group(1), 0)
 
     load_off = load_sz = rom_off = None
     if config.is_file():
@@ -1106,14 +1280,13 @@ def print_flash_layout(build_dir: Path) -> int:
             print(f"  ROM_START_OFF: 0x{rom_off:X}  (MCUboot header reserve when non-zero)")
 
     code_part = None
-    if dts.is_file():
-        dts_txt = dts.read_text(encoding="utf-8", errors="replace")
+    if dts_txt:
         cm = re.search(r"zephyr,code-partition\s*=\s*&([A-Za-z0-9_]+)\s*;", dts_txt)
         if cm:
             code_part = cm.group(1)
             print(f"  code-partition: &{code_part}  (chosen; drives linker FLASH)")
         else:
-            print("  code-partition: (none)  - app uses whole flash from 0x08000000")
+            print(f"  code-partition: (none)  - app uses whole flash from 0x{flash_base:08X}")
 
         # fixed-partitions children: label + reg
         parts: list[tuple[str, str, int, int]] = []
@@ -1133,10 +1306,10 @@ def print_flash_layout(build_dir: Path) -> int:
 
         if parts:
             print()
-            print("  DTS fixed-partitions (absolute Flash = 0x08000000 + offset):")
+            print(f"  DTS fixed-partitions (absolute Flash = 0x{flash_base:08X} + offset):")
             print(f"  {'Node':<22} {'Label':<12} {'Offset':>10} {'Size':>10} {'Abs start':>12}  Role")
             for node, label, off, size in parts:
-                abs_addr = 0x08000000 + off
+                abs_addr = flash_base + off
                 role = ""
                 if code_part and node == code_part:
                     role = "<- THIS IMAGE"
@@ -1303,7 +1476,17 @@ def check_latest(cfg: dict[str, Any]) -> int:
 # Ensure / sync
 # ---------------------------------------------------------------------------
 
-def cmd_ensure(cfg: dict[str, Any], *, sync: bool, install_sdk: bool) -> EnvReport:
+def cmd_ensure(
+    cfg: dict[str, Any],
+    *,
+    sync: bool,
+    install_sdk: bool,
+    install_host: bool = True,
+) -> EnvReport:
+    refresh_windows_path()
+    if install_host:
+        ensure_host_python_installed(required_python_min(cfg))
+        ensure_host_tools(install=True)
     ensure_venv(cfg)
     ok, detail = validate_manifest_agreement(cfg)
     if not ok:
@@ -1349,7 +1532,7 @@ def cmd_print_env(cfg: dict[str, Any]) -> int:
         "ZPLATFORM_PYTHON": str(venv_python()),
         "ZPLATFORM_WEST": str(venv_west()),
         "VIRTUAL_ENV": env["VIRTUAL_ENV"],
-        "PATH_PREFIX": str(venv_python().parent),
+        "PATH_PREFIX": scoped_path_prefix(report.sdk),
         "zephyr_version": report.zephyr.version,
         "zephyr_revision": report.zephyr.git_describe,
         "sdk_version": report.sdk.version,
@@ -1369,7 +1552,7 @@ def cmd_print_env_cmd(cfg: dict[str, Any]) -> int:
     assert report.workspace
     ws = Path(report.workspace)
     env = build_scoped_env(ws, report.sdk)
-    prefix = str(venv_python().parent)
+    prefix = scoped_path_prefix(report.sdk)
 
     def _set(name: str, value: str) -> None:
         # Strip quotes; batch set "K=V" handles spaces.
@@ -1409,6 +1592,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     )
     parser.add_argument("--install-sdk", action="store_true", default=True)
     parser.add_argument("--no-install-sdk", action="store_true")
+    parser.add_argument("--no-install-host", action="store_true")
     parser.add_argument("--write-fingerprint", metavar="BUILD_DIR")
     parser.add_argument(
         "--print-layout",
@@ -1420,10 +1604,23 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--config-name", default="default")
     parser.add_argument("--banner", action="store_true")
     parser.add_argument("--require-flash-tools", action="store_true")
+    parser.add_argument("--runner", default="", help="flash/debug runner to validate")
+    parser.add_argument(
+        "--ensure-probes",
+        action="store_true",
+        help="detect/install debug-probe drivers for supported boards",
+    )
+    parser.add_argument(
+        "--install-probe-drivers",
+        action="store_true",
+        help=argparse.SUPPRESS,
+    )
     args = parser.parse_args(argv)
 
     cfg = load_toolchain()
     install_sdk = args.install_sdk and not args.no_install_sdk
+    install_host = not args.no_install_host
+    refresh_windows_path()
 
     if args.sync_manifest:
         sync_west_manifest(cfg)
@@ -1435,15 +1632,37 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.print_layout:
         return print_flash_layout(Path(args.print_layout))
 
-    if args.status and not args.ensure and not args.sync:
+    if args.status and not args.ensure and not args.sync and not args.ensure_probes:
         # Light status may run before venv — try gather with what we have
-        if not venv_python().is_file():
+        if not venv_is_usable(cfg):
             print("Project venv not created yet. Run: ./scripts/sh/setup-zephyr.sh")
             print(f"Host Python: {host_python_version()} (need >= {required_python_min(cfg)})")
             return 1
         report = gather_report(cfg, require_zephyr=True)
         print_status(report, cfg)
         return 0 if report.ready else 1
+
+    if args.install_probe_drivers:
+        boards = [args.board] if args.board else None
+        wanted = boards or ["stm3210e_eval", "lp_cc2652rb"]
+        if os.name == "nt" and not windows_is_admin():
+            elevate_windows_probe_install(wanted, runner=args.runner)
+            return 0
+        install_windows_probe_drivers(wanted, runner=args.runner)
+        return 0
+
+    if args.ensure_probes and not args.ensure and not args.sync and not args.print_env and not args.print_env_cmd:
+        boards = [args.board] if args.board else None
+        wanted = boards or ["stm3210e_eval", "lp_cc2652rb"]
+        elevate_windows_probe_install(wanted, runner=args.runner)
+        sdk = select_sdk(cfg)
+        ensure_probes(boards=boards, sdk_path=sdk.path, install=True)
+        if args.status:
+            if venv_is_usable(cfg):
+                print_status(gather_report(cfg, require_zephyr=True), cfg)
+            else:
+                print_probe_status(sdk_path=sdk.path)
+        return 0
 
     need_ensure = (
         args.ensure
@@ -1458,6 +1677,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         or args.banner
         or args.write_fingerprint
         or args.require_flash_tools
+        or args.ensure_probes
         or args.status
     )
     if need_report:
@@ -1477,14 +1697,24 @@ def main(argv: Optional[list[str]] = None) -> int:
                 sys.stdout = sys.stderr
                 _REDIRECT_CHILD_STDOUT = True
                 try:
-                    report = cmd_ensure(cfg, sync=args.sync, install_sdk=install_sdk)
+                    report = cmd_ensure(
+                        cfg,
+                        sync=args.sync,
+                        install_sdk=install_sdk,
+                        install_host=install_host,
+                    )
                 finally:
                     _REDIRECT_CHILD_STDOUT = False
                     sys.stdout = old_out
             else:
-                report = cmd_ensure(cfg, sync=args.sync, install_sdk=install_sdk)
+                report = cmd_ensure(
+                    cfg,
+                    sync=args.sync,
+                    install_sdk=install_sdk,
+                    install_host=install_host,
+                )
         else:
-            if not venv_python().is_file():
+            if not venv_is_usable(cfg):
                 die("Project venv missing — run ./scripts/sh/setup-zephyr.sh --ensure")
             report = gather_report(cfg, require_zephyr=True)
             if not report.ready and (args.banner or args.write_fingerprint):
@@ -1513,13 +1743,16 @@ def main(argv: Optional[list[str]] = None) -> int:
             return cmd_print_env(cfg)
         if args.status:
             print_status(report, cfg)
+        if args.ensure_probes:
+            boards = [args.board] if args.board else None
+            wanted = boards or ["stm3210e_eval", "lp_cc2652rb"]
+            elevate_windows_probe_install(wanted, runner=args.runner)
+            ensure_probes(boards=boards, sdk_path=report.sdk.path, install=True)
         if args.require_flash_tools:
-            flash = check_flash_tools()
-            if not any(t.ok for t in flash.values()):
-                die(
-                    "No flash/debug runner tools found (OpenOCD / ST-Link / "
-                    "CubeProgrammer / J-Link). Install one before flashing."
-                )
+            board = args.board or default_board(cfg)
+            wanted = [board]
+            elevate_windows_probe_install(wanted, runner=args.runner)
+            require_board_flash_tools(board, sdk_path=report.sdk.path, runner=args.runner)
         return 0 if report.ready else 1
 
     parser.print_help()

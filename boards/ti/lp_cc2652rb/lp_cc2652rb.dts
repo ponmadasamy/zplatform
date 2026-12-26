@@ -1,0 +1,176 @@
+/*
+ * Copyright (c) 2026 ZPlatform contributors
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * TI LP-CC2652RB LaunchPad (CC2652RB, BAW/HPOSC).
+ *
+ * Pinout: TI SWAU123. Buttons follow the LaunchPad (BTN1=DIO13, BTN2=DIO14),
+ * not the DIO15 mapping in upstream boards/ti/common/launchxl.dtsi.
+ *
+ * CCFG occupies the last flash sector (8 KiB @ 0x56000). Standalone images
+ * link into code_partition so they do not overlap CCFG.
+ */
+
+/dts-v1/;
+
+#include <ti/cc2652r.dtsi>
+#include <zephyr/dt-bindings/input/input-event-codes.h>
+#include <zephyr/dt-bindings/pwm/pwm.h>
+#include <zephyr/dt-bindings/adc/adc.h>
+#include "lp_cc2652rb-pinctrl.dtsi"
+
+#define BTN_GPIO_FLAGS (GPIO_ACTIVE_LOW | GPIO_PULL_UP)
+
+/ {
+	model = "TI LP-CC2652RB LaunchPad";
+	compatible = "ti,lp-cc2652rb";
+
+	aliases {
+		led0 = &led0;
+		led1 = &led1;
+		sw0 = &btn0;
+		sw1 = &btn1;
+		watchdog0 = &wdt0;
+		pwm-led0 = &pwm_led0;
+	};
+
+	chosen {
+		zephyr,sram = &sram0;
+		zephyr,flash = &flash0;
+		zephyr,console = &uart0;
+		zephyr,shell-uart = &uart0;
+		zephyr,code-partition = &code_partition;
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		led0: led_0 {
+			gpios = <&gpio0 7 GPIO_ACTIVE_HIGH>;
+			label = "Green LED";
+		};
+
+		led1: led_1 {
+			gpios = <&gpio0 6 GPIO_ACTIVE_HIGH>;
+			label = "Red LED";
+		};
+	};
+
+	pwmleds {
+		compatible = "pwm-leds";
+
+		pwm_led0: pwm_led_0 {
+			pwms = <&pwm0 0 PWM_MSEC(20) PWM_POLARITY_NORMAL>;
+			label = "PWM DIO12";
+		};
+	};
+
+	keys {
+		compatible = "gpio-keys";
+
+		btn0: btn_0 {
+			gpios = <&gpio0 13 BTN_GPIO_FLAGS>;
+			label = "Push button 1";
+			zephyr,code = <INPUT_KEY_0>;
+		};
+
+		btn1: btn_1 {
+			gpios = <&gpio0 14 BTN_GPIO_FLAGS>;
+			label = "Push button 2";
+			zephyr,code = <INPUT_KEY_1>;
+		};
+	};
+
+	zephyr,user {
+		/* A0 = DIO23 = AUXIO4 = ADC_COMPB_IN_AUXIO4 (0x0C). */
+		io-channels = <&adc0 12>;
+	};
+};
+
+&cpu0 {
+	clock-frequency = <48000000>;
+};
+
+&trng {
+	status = "okay";
+};
+
+&gpio0 {
+	status = "okay";
+};
+
+&uart0 {
+	status = "okay";
+	current-speed = <115200>;
+	pinctrl-0 = <&uart0_rx_default &uart0_tx_default>;
+	pinctrl-names = "default";
+};
+
+&i2c0 {
+	status = "okay";
+	pinctrl-0 = <&i2c0_scl_default &i2c0_sda_default>;
+	pinctrl-1 = <&i2c0_scl_sleep &i2c0_sda_sleep>;
+	pinctrl-names = "default", "sleep";
+};
+
+&spi0 {
+	status = "okay";
+	pinctrl-0 = <&spi0_sck_default &spi0_mosi_default
+		     &spi0_miso_default &spi0_cs_default>;
+	pinctrl-names = "default";
+	cs-gpios = <&gpio0 11 GPIO_ACTIVE_LOW>;
+};
+
+&adc0 {
+	status = "okay";
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	channel@c {
+		reg = <12>;
+		zephyr,gain = "ADC_GAIN_1";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,resolution = <12>;
+	};
+};
+
+&gpt0 {
+	status = "okay";
+};
+
+&pwm0 {
+	status = "okay";
+	pinctrl-0 = <&gpt0_pwm>;
+	pinctrl-names = "default";
+};
+
+&wdt0 {
+	status = "okay";
+};
+
+&radio {
+	status = "disabled";
+};
+
+&ieee802154 {
+	status = "disabled";
+};
+
+&ieee802154g {
+	status = "disabled";
+};
+
+&flash0 {
+	partitions {
+		/*
+		 * Last 8 KiB sector @ 0x56000 is CCFG. Keep it unused by the
+		 * application image. The 88-byte CCFG memory region is defined
+		 * by the SoC dtsi at 0x57fa8.
+		 */
+		code_partition: partition@0 {
+			label = "code";
+			reg = <0x00000000 0x00056000>;
+		};
+	};
+};

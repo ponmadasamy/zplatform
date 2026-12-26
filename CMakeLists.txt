@@ -2,6 +2,15 @@
 # SPDX-License-Identifier: Apache-2.0
 
 zephyr_library()
+
+# LP-CC2652RB: internal 48 MHz BAW/HPOSC + LF RCOSC (crystals unpopulated).
+# Applied here because board.cmake runs before zephyr_interface exists.
+if(CONFIG_BOARD_LP_CC2652RB)
+  zephyr_compile_definitions(
+    SET_CCFG_MODE_CONF_XOSC_FREQ=0x1
+    SET_CCFG_MODE_CONF_SCLK_LF_OPTION=0x3
+  )
+endif()
 zephyr_library_sources_ifdef(CONFIG_ZPLATFORM_LIB_COMMON
   lib/common/zplatform_info.c
 )

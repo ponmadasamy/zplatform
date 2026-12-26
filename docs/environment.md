@@ -31,6 +31,24 @@ See [scripts/README.md](../scripts/README.md).
 
 All call `scripts/env/zplatform_env.py`.
 
+`--ensure` / default setup installs missing **host** tools (Python ≥ 3.12,
+CMake, Ninja, DTC, gperf, Git, and 7-Zip on Windows) via winget, apt, or
+Homebrew, then creates `.venv`. A broken leftover venv is recreated.
+`--status` reports only; it does not install.
+
+`--ensure` stays compile-only. Debug-probe drivers are a separate layer:
+
+- `--status` also reports ST-LINK / XDS110 health (Windows Code 28, Linux udev)
+- `flash` / `debug` install the missing probe pack for the board being programmed
+- `--ensure-probes` prepares every supported target (`stm3210e_eval` → ST-LINK,
+  `lp_cc2652rb` → XDS110)
+
+Windows XDS110 drivers come from the TI EMUPack (not full CCS). Driver bind
+needs elevation; the scripts request UAC, then you may need to unplug and
+replug the probe. CubeProgrammer is discovered under
+`C:\Program Files\STMicroelectronics\STM32Cube\STM32CubeProgrammer\bin`
+even when it is not on the user PATH.
+
 ## Default workspace (Zephyr getting-started path)
 
 ```text
@@ -83,6 +101,7 @@ ZPlatform command:
 ```bash
 ./scripts/sh/setup-zephyr.sh --status
 ./scripts/sh/setup-zephyr.sh --ensure
+./scripts/sh/setup-zephyr.sh --ensure-probes
 ./scripts/sh/setup-zephyr.sh --sync
 ./scripts/sh/setup-zephyr.sh --check-latest
 ```
@@ -90,6 +109,7 @@ ZPlatform command:
 ```powershell
 .\scripts\ps1\setup-zephyr.ps1 -Status
 .\scripts\ps1\setup-zephyr.ps1 -Ensure
+.\scripts\ps1\setup-zephyr.ps1 -EnsureProbes
 .\scripts\ps1\setup-zephyr.ps1 -Sync
 .\scripts\ps1\setup-zephyr.ps1 -CheckLatest
 ```
@@ -97,6 +117,7 @@ ZPlatform command:
 ```bat
 scripts\cmd\setup-zephyr.cmd --status
 scripts\cmd\setup-zephyr.cmd --ensure
+scripts\cmd\setup-zephyr.cmd --ensure-probes
 scripts\cmd\setup-zephyr.cmd --sync
 scripts\cmd\setup-zephyr.cmd --check-latest
 ```

@@ -1,0 +1,18 @@
+identifier: lp_cc2652rb
+name: TI LP-CC2652RB LaunchPad
+type: mcu
+arch: arm
+ram: 80
+flash: 352
+toolchain:
+  - zephyr
+  - gnuarmemb
+supported:
+  - gpio
+  - i2c
+  - spi
+  - watchdog
+  - adc
+  - pwm
+  - hwinfo
+vendor: ti

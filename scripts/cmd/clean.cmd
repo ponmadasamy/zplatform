@@ -33,7 +33,7 @@ if /i "%~1"=="demo" goto take_demo
 if /i "%~1"=="sample" goto take_sample
 if /i "%~1"=="boot" goto take_boot
 echo ERROR: unknown argument %~1 1>&2
-goto usage
+goto usage_error
 
 :take_board_only
 set "BOARD=%~2"
@@ -54,10 +54,9 @@ goto parse
 :take_sample
 set "KIND=sample"
 shift
-if "%~1"=="" (
-  echo ERROR: sample name required 1>&2
-  exit /b 1
-)
+if "%~1"=="" goto sample_name_required
+set "SAMPLE_ARG=%~1"
+if /i "!SAMPLE_ARG:~0,2!"=="--" goto sample_name_required
 set "NAME=%~1"
 shift
 goto parse
@@ -91,7 +90,7 @@ if /i "%~1"=="--config" (
 if /i "%~1"=="--help" goto usage
 if /i "%~1"=="-h" goto usage
 echo ERROR: unknown option %~1 1>&2
-goto usage
+goto usage_error
 
 :after_kind
 if defined ALL goto do_all
@@ -144,3 +143,18 @@ echo   scripts\cmd\clean.cmd boot [mcuboot] [--board BOARD] [--config CFG]
 echo.
 echo Before-build: scripts\cmd\build.cmd demo --board BOARD --clean
 exit /b 0
+
+:usage_error
+echo Usage:
+echo   scripts\cmd\clean.cmd --all
+echo   scripts\cmd\clean.cmd --board BOARD
+echo   scripts\cmd\clean.cmd demo [--board BOARD] [--config CFG]
+echo   scripts\cmd\clean.cmd sample NAME [--board BOARD] [--config CFG]
+echo   scripts\cmd\clean.cmd boot [mcuboot] [--board BOARD] [--config CFG]
+echo.
+echo Before-build: scripts\cmd\build.cmd demo --board BOARD --clean
+exit /b 1
+
+:sample_name_required
+echo ERROR: sample name required 1>&2
+exit /b 1

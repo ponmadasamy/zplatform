@@ -12,6 +12,17 @@ $script:ZPlatformEnvPy = Join-Path $script:ZPlatformRoot "scripts\env\zplatform_
 
 function Get-ZPlatformRoot { return $script:ZPlatformRoot }
 
+function Get-ZPlatformBoardDir {
+    param([Parameter(Mandatory = $true)][string]$Board)
+    $boardsRoot = Join-Path $script:ZPlatformRoot "boards"
+    if (-not (Test-Path -LiteralPath $boardsRoot)) { return $null }
+    $match = Get-ChildItem -LiteralPath $boardsRoot -Directory -ErrorAction SilentlyContinue |
+        ForEach-Object { Join-Path $_.FullName $Board } |
+        Where-Object { Test-Path -LiteralPath $_ } |
+        Select-Object -First 1
+    return $match
+}
+
 function Get-ZPlatformVenvPython {
     $p = Join-Path $script:ZPlatformRoot ".venv\Scripts\python.exe"
     if (-not (Test-Path $p)) { throw "Missing $p - run: .\scripts\ps1\setup-zephyr.ps1 first" }
@@ -214,7 +225,7 @@ function Resolve-ZPlatformBuildDir {
     if ($Config) {
         $dir = Get-ZPlatformBuildDir -Board $Board -Kind $Kind -Name $Name -Config $Config
         if (-not (Test-Path (Join-Path $dir "zephyr"))) {
-            $avail = Get-ZPlatformAvailableConfigs -Board $Board -Kind $Kind -Name $Name
+            $avail = @(Get-ZPlatformAvailableConfigs -Board $Board -Kind $Kind -Name $Name)
             $hint = if ($avail.Count) { "available: $($avail -join ', ')" } else { "none built yet" }
             throw "no build at $dir ($hint)"
         }
@@ -231,12 +242,12 @@ function Resolve-ZPlatformBuildDir {
         }
     }
 
-    $avail = Get-ZPlatformAvailableConfigs -Board $Board -Kind $Kind -Name $Name
+    $avail = @(Get-ZPlatformAvailableConfigs -Board $Board -Kind $Kind -Name $Name)
     if ($avail.Count -eq 0) {
         throw "no builds for $Kind/$Name on $Board - run build first"
     }
     if ($avail.Count -eq 1) {
-        $c = $avail[0]
+        $c = [string]$avail[0]
         return @{
             Board = $Board; Kind = $Kind; Name = $Name; Config = $c
             BuildDir = (Get-ZPlatformBuildDir -Board $Board -Kind $Kind -Name $Name -Config $c)

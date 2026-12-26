@@ -10,8 +10,8 @@
 </p>
 
 ZPlatform is a scalable, modular platform layer for **Zephyr RTOS**. It hosts
-STM32 evaluation kits, custom boards, out-of-tree drivers, middleware, and
-platform services without restructuring the repository.
+STM32 and TI evaluation kits, custom boards, out-of-tree drivers, middleware,
+and platform services without restructuring the repository.
 
 Brand kit (colors, slogans, icons, banners):
 [`docs/brand/README.md`](docs/brand/README.md).
@@ -30,14 +30,12 @@ Brand kit (colors, slogans, icons, banners):
 Do not edit `west.yml` revision independently — sync via
 [`scripts/README.md`](scripts/README.md) (`setup-zephyr` `--sync-manifest`).
 
-## First hardware target
+## Hardware targets
 
-| Item | Value |
-|------|-------|
-| Board | STM3210E-EVAL |
-| MCU | STM32F103ZGT6 (Cortex-M3) |
-| Flash / SRAM | 1024 KiB / 96 KiB |
-| Upstream board | **Not present** — ZPlatform provides OOT support |
+| Board | MCU | Flash / SRAM | Upstream |
+|-------|-----|--------------|----------|
+| STM3210E-EVAL (default) | STM32F103ZGT6 | 1024 KiB / 96 KiB | **Not present** — ZPlatform OOT |
+| LP-CC2652RB | CC2652RB | 352 KiB / 80 KiB | **Not present** — ZPlatform OOT |
 
 ## Quick start
 
@@ -53,8 +51,8 @@ Do not edit `west.yml` revision independently — sync via
 scripts\cmd\build.cmd demo --board stm3210e_eval
 ```
 
-Build bootstraps `.venv`, west workspace, Zephyr **v4.4.2**, and a compatible
-SDK. **All scripts, flags, and shell combinations:**
+Build bootstraps host tools (Python, CMake, Ninja, DTC), `.venv`, west
+workspace, Zephyr **v4.4.2**, and a compatible SDK. **All scripts, flags, and shell combinations:**
 [`scripts/README.md`](scripts/README.md). Environment details:
 [`docs/environment.md`](docs/environment.md).
 
@@ -83,12 +81,24 @@ Hardware connection, bring-up, and board notes:
 [`docs/boards/stm3210e_eval.md`](docs/boards/stm3210e_eval.md).
 Keys: [`keys/README.md`](keys/README.md).
 
+## LP-CC2652RB
+
+```powershell
+.\scripts\ps1\build.ps1 sample board_bringup -Board lp_cc2652rb
+.\scripts\ps1\build.ps1 demo -Board lp_cc2652rb
+```
+
+Board notes, CCFG (BAW / LF RCOSC), and pin map:
+[`docs/boards/lp_cc2652rb.md`](docs/boards/lp_cc2652rb.md).
+Default board remains `stm3210e_eval`.
+
 ## Repository layout
 
 ```text
 zplatform/
 ├── config/toolchain.yml       # environment lock (authoritative)
 ├── boards/st/stm3210e_eval/   # OOT board support
+├── boards/ti/lp_cc2652rb/     # OOT board support
 ├── demo/<board>/              # per-board full showcase
 ├── samples/                   # shared samples (DT / Kconfig gated)
 ├── lib/                       # platform services
@@ -111,6 +121,7 @@ zplatform/
 - [Environment manager](docs/environment.md)
 - [Architecture](docs/architecture/platform.md)
 - [STM3210E-EVAL](docs/boards/stm3210e_eval.md)
+- [LP-CC2652RB](docs/boards/lp_cc2652rb.md)
 - [Debugging](docs/debugging/README.md)
 - [Testing](docs/testing/README.md)
 

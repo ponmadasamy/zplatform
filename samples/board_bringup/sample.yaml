@@ -12,5 +12,7 @@ tests:
   sample.zplatform.board_bringup:
     platform_allow:
       - stm3210e_eval
+      - lp_cc2652rb
     integration_platforms:
       - stm3210e_eval
+      - lp_cc2652rb

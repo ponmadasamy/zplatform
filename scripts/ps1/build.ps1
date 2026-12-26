@@ -91,9 +91,10 @@ $cmakeArgs = @(
 ) + $Extra
 
 if ($Mcuboot) {
-    $overlayPath = Join-Path $script:ZPlatformRoot "boards\st\$Board\${Board}_mcuboot.overlay"
-    if (-not (Test-Path -LiteralPath $overlayPath)) {
-        throw "MCUboot overlay not found for board $Board (expected $overlayPath)"
+    $boardDir = Get-ZPlatformBoardDir -Board $Board
+    $overlayPath = if ($boardDir) { Join-Path $boardDir "${Board}_mcuboot.overlay" } else { $null }
+    if (-not $overlayPath -or -not (Test-Path -LiteralPath $overlayPath)) {
+        throw "MCUboot overlay not found for board $Board (expected boards/<vendor>/$Board/${Board}_mcuboot.overlay)"
     }
     $keyPath = Join-Path $script:ZPlatformRoot "keys\root-ec-p256.pem"
     if (-not (Test-Path -LiteralPath $keyPath)) {

@@ -20,14 +20,9 @@ set "KIND=%~1"
 shift
 set "NAME="
 if /i "%KIND%"=="sample" (
-  if "%~1"=="" (
-    echo ERROR: sample requires a name 1>&2
-    exit /b 1
-  )
-  if /i "%~1:~0,2%"=="--" (
-    echo ERROR: sample requires a name 1>&2
-    exit /b 1
-  )
+  if "%~1"=="" goto sample_requires_name
+  set "SAMPLE_ARG=%~1"
+  if /i "!SAMPLE_ARG:~0,2!"=="--" goto sample_requires_name
   set "NAME=%~1"
   shift
 )
@@ -44,7 +39,11 @@ if /i "%~1"=="--board" (
   set "BOARD=%~2"
   shift & shift & goto parse
 )
-if /i "%~1"=="--clean" set "CLEAN=1" & shift & goto parse
+if /i "%~1"=="--clean" (
+  set "CLEAN=1"
+  shift
+  goto parse
+)
 if /i "%~1"=="--debug" (
   set "CFG=debug"
   set "EXTRA=-DCONFIG_DEBUG=y -DCONFIG_DEBUG_OPTIMIZATIONS=y -DCONFIG_THREAD_NAME=y"
@@ -94,7 +93,13 @@ set "APP_FWD=%APP_PATH:\=/%"
 set "CMAKE_ARGS=-b %BOARD% -d %BUILD_FWD% %APP_FWD% -- -DBOARD_ROOT=%ROOT_FWD% -DZEPHYR_EXTRA_MODULES=%ROOT_FWD%"
 if defined EXTRA set "CMAKE_ARGS=!CMAKE_ARGS! !EXTRA!"
 if defined MCUBOOT (
-  set "OVERLAY=%ZPLATFORM_ROOT%\boards\st\%BOARD%\%BOARD%_mcuboot.overlay"
+  set "OVERLAY="
+  if exist "%ZPLATFORM_ROOT%\boards\st\%BOARD%\%BOARD%_mcuboot.overlay" set "OVERLAY=%ZPLATFORM_ROOT%\boards\st\%BOARD%\%BOARD%_mcuboot.overlay"
+  if exist "%ZPLATFORM_ROOT%\boards\ti\%BOARD%\%BOARD%_mcuboot.overlay" set "OVERLAY=%ZPLATFORM_ROOT%\boards\ti\%BOARD%\%BOARD%_mcuboot.overlay"
+  if not defined OVERLAY (
+    echo ERROR: MCUboot overlay not found for board %BOARD% 1>&2
+    exit /b 1
+  )
   if not exist "!OVERLAY!" (
     echo ERROR: MCUboot overlay not found for board %BOARD% 1>&2
     exit /b 1
@@ -125,6 +130,10 @@ call "%ZP_CMD%common.cmd" write_last_build "%BOARD%" "%APP_NAME%" "%BUILD_DIR%" 
 
 echo Build complete: %BUILD_DIR%
 exit /b 0
+
+:sample_requires_name
+echo ERROR: sample requires a name 1>&2
+exit /b 1
 
 :usage
 echo Usage:

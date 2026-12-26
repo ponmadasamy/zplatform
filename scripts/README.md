@@ -69,7 +69,9 @@ Empty `flash` / `debug` (no app args) uses `build/.zplatform-last-build`.
 
 ```text
 --status / -Status          Report environment
---ensure / -Ensure          Create/update .venv + deps (default with status)
+--ensure / -Ensure          Install missing host tools, create/update .venv + deps
+--ensure-probes / -EnsureProbes
+                            Detect/install ST-LINK and XDS110 probe drivers
 --sync / -Sync              west update to locked Zephyr revision
 --sync-manifest             Rewrite west.yml revision from toolchain.yml
 --check-latest / -CheckLatest / -Update
@@ -220,7 +222,9 @@ scripts\cmd\clean.cmd demo --config default
 ## flash / debug
 
 Never rebuild. Select `demo` or `sample <name>` + `-Config` / `--config`, or
-omit args to use last build. Needs ST-Link (STM3210E-EVAL: CN9).
+omit args to use last build. Resolves the board first, then ensures that
+board's probe (STM3210E-EVAL: ST-LINK on CN9; LP-CC2652RB: onboard XDS110).
+Missing Windows probe drivers trigger an elevated install.
 
 ```powershell
 .\scripts\ps1\flash.ps1 demo -Config default

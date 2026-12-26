@@ -1,0 +1,13 @@
+sample:
+  name: ZPlatform demo (lp_cc2652rb)
+tests:
+  demo.lp_cc2652rb:
+    tags: zplatform demo
+    platform_allow:
+      - lp_cc2652rb
+    harness: console
+    harness_config:
+      type: multi_line
+      regex:
+        - "ZPlatform Demo"
+        - "ZPlatform ready"

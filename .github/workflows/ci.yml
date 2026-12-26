@@ -1,0 +1,58 @@
+# Copyright (c) 2026 ZPlatform contributors
+# SPDX-License-Identifier: Apache-2.0
+
+name: zplatform-ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout ZPlatform
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install host packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build git gperf device-tree-compiler \
+            python3-venv python3-pip wget xz-utils file
+
+      - name: Setup ZPlatform Zephyr environment
+        run: |
+          chmod +x scripts/sh/*.sh
+          ./scripts/sh/setup-zephyr.sh --ensure --sync --status
+
+      - name: Build STM3210E-EVAL
+        run: |
+          ./scripts/sh/build.sh sample board_bringup --board stm3210e_eval
+          ./scripts/sh/build.sh demo --board stm3210e_eval
+
+      - name: Build LP-CC2652RB
+        run: |
+          ./scripts/sh/build.sh sample board_bringup --board lp_cc2652rb
+          ./scripts/sh/build.sh demo --board lp_cc2652rb
+
+      - name: Twister smoke (STM3210E-EVAL)
+        run: ./scripts/sh/test.sh platform/smoke --board stm3210e_eval
+
+      - name: Twister smoke (LP-CC2652RB)
+        run: ./scripts/sh/test.sh platform/smoke --board lp_cc2652rb
+
+      - name: Upload environment fingerprints
+        uses: actions/upload-artifact@v4
+        with:
+          name: zplatform-environment
+          path: |
+            build/**/zplatform-environment.txt
+            build/**/zplatform-environment.json

@@ -11,3 +11,13 @@ tests:
       regex:
         - "GPIO sample \\(STM3210E-EVAL\\)"
         - "\\[PASS\\] LEDs"
+  sample.zplatform.gpio.generic:
+    tags: gpio
+    platform_allow:
+      - lp_cc2652rb
+    harness: console
+    harness_config:
+      type: multi_line
+      regex:
+        - "GPIO sample"
+        - "\\[PASS\\] led0"
