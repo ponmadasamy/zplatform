@@ -39,7 +39,11 @@ if /i "%~1"=="--board" (
   set "BOARD=%~2"
   shift & shift & goto parse
 )
-if /i "%~1"=="--clean" set "CLEAN=1" & shift & goto parse
+if /i "%~1"=="--clean" (
+  set "CLEAN=1"
+  shift
+  goto parse
+)
 if /i "%~1"=="--debug" (
   set "CFG=debug"
   set "EXTRA=-DCONFIG_DEBUG=y -DCONFIG_DEBUG_OPTIMIZATIONS=y -DCONFIG_THREAD_NAME=y"

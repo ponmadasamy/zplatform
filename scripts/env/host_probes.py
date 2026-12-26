@@ -314,13 +314,20 @@ def _xds110_debug_ifaces(devices: list[UsbDevice]) -> list[UsbDevice]:
     return debug
 
 
+def _inf_supports_xds110(path: Path) -> bool:
+    try:
+        text = path.read_text(encoding="utf-8", errors="ignore").upper()
+    except OSError:
+        return False
+    return "VID_0451" in text and "PID_BEF3" in text
+
+
 def find_xds110_infs() -> list[Path]:
     roots = [
         EMUPACK_PREFIX,
-        Path(r"C:\ti"),
         Path(r"C:\Program Files\Texas Instruments"),
         Path(r"C:\Program Files (x86)\Texas Instruments"),
-        cache_dir(),
+        Path(r"C:\ti"),
     ]
     found: list[Path] = []
     seen: set[str] = set()
@@ -334,6 +341,8 @@ def find_xds110_infs() -> list[Path]:
         for inf in matches:
             key = str(inf).lower()
             if key in seen:
+                continue
+            if not _inf_supports_xds110(inf):
                 continue
             seen.add(key)
             found.append(inf)
@@ -386,7 +395,17 @@ def _udev_rule_grants(text: str, vendor: str, pid: str) -> bool:
     return False
 
 
+def _linux_udev_rules_path() -> Path:
+    return Path("/etc/udev/rules.d/60-zplatform-probes.rules")
+
+
+def _linux_udev_pending_path() -> Path:
+    return Path("/etc/udev/rules.d/60-zplatform-probes.pending")
+
+
 def _linux_udev_ready(probe: str, pid: Optional[str] = None) -> tuple[bool, str]:
+    if _linux_udev_pending_path().is_file():
+        return False, "udev rules installed but activation is pending"
     if probe == "xds110":
         wanted = [("0451", "bef3")]
     elif pid:
@@ -598,7 +617,10 @@ def _download(url: str, dest: Path) -> None:
 
 def _pnputil_add(infs: Iterable[Path]) -> None:
     pnputil = shutil.which("pnputil") or r"C:\Windows\System32\pnputil.exe"
+    staged = False
+    attempted = False
     for inf in infs:
+        attempted = True
         info(f"+ pnputil /add-driver {inf} /install")
         proc = subprocess.run(
             [pnputil, "/add-driver", str(inf), "/install"],
@@ -606,9 +628,13 @@ def _pnputil_add(infs: Iterable[Path]) -> None:
             text=True,
             capture_output=True,
         )
-        if proc.returncode not in (0, 259, 3010):
+        if proc.returncode in (0, 259, 3010):
+            staged = True
+        else:
             warn((proc.stdout or "") + (proc.stderr or "") or f"pnputil exited {proc.returncode}")
     subprocess.run([pnputil, "/scan-devices"], check=False, capture_output=True, text=True)
+    if attempted and not staged:
+        die("pnputil did not stage any matching probe driver package")
 
 
 def _install_emupack_windows() -> None:
@@ -630,7 +656,14 @@ def _install_emupack_windows() -> None:
     proc = subprocess.run(cmd, check=False)
     if proc.returncode != 0:
         die(f"TI EMUPack installer exited {proc.returncode}")
-    infs = find_xds110_infs()
+    infs = []
+    prefix = EMUPACK_PREFIX.resolve()
+    for inf in find_xds110_infs():
+        try:
+            inf.resolve().relative_to(prefix)
+        except ValueError:
+            continue
+        infs.append(inf)
     if not infs:
         die(f"EMUPack installed but no XDS110 INF found under {EMUPACK_PREFIX}")
     _pnputil_add(infs)
@@ -650,18 +683,18 @@ def _run_checked(cmd: list[str], *, input_text: Optional[str] = None) -> None:
 
 
 def _install_linux_udev(probes: Iterable[str]) -> None:
-    dest = Path("/etc/udev/rules.d/60-zplatform-probes.rules")
+    dest = _linux_udev_rules_path()
+    pending = _linux_udev_pending_path()
     existing = ""
     if dest.is_file():
         try:
             existing = dest.read_text(encoding="utf-8")
         except OSError:
             existing = ""
-    wanted = set(probes)
-    if "0451" in existing and "bef3" in existing:
-        wanted.add("xds110")
-    if "0483" in existing:
-        wanted.add("stlink")
+    # The rules file is machine-wide. Always publish both supported probe
+    # families so overlapping board-scoped updates cannot drop the other grant.
+    wanted = {"xds110", "stlink"}
+    wanted.update(probes)
     rules = linux_udev_rules(wanted)
     privileged = os.geteuid() == 0  # type: ignore[attr-defined]
     prefix = [] if privileged else ["sudo"]
@@ -676,8 +709,10 @@ def _install_linux_udev(probes: Iterable[str]) -> None:
             written = ""
         if written != rules:
             die("Installed udev rules do not match the intended ZPlatform policy")
+    _run_checked([*prefix, "tee", str(pending)], input_text="pending\n")
     _run_checked([*prefix, "udevadm", "control", "--reload-rules"])
     _run_checked([*prefix, "udevadm", "trigger"])
+    _run_checked([*prefix, "rm", "-f", str(pending)])
 
 
 def _bind_existing_windows_drivers(probe: str) -> None:
@@ -687,7 +722,7 @@ def _bind_existing_windows_drivers(probe: str) -> None:
 
 
 def ensure_admin_or_relaunch(argv: list[str]) -> None:
-    """If a Windows driver install needs elevation, relaunch this CLI via UAC."""
+    """If a Windows driver install needs elevation, run only that work via UAC."""
     if os.name != "nt" or windows_is_admin():
         return
     script = Path(__file__).resolve().parent / "zplatform_env.py"
@@ -710,7 +745,58 @@ def ensure_admin_or_relaunch(argv: list[str]) -> None:
         ["powershell", "-NoProfile", "-Command", ps],
         check=False,
     )
-    raise SystemExit(proc.returncode)
+    if proc.returncode != 0:
+        raise SystemExit(proc.returncode)
+
+
+def elevate_windows_probe_install(
+    boards: Iterable[str],
+    *,
+    runner: str = "",
+) -> None:
+    selected = (runner or "").strip().lower()
+    if selected in ("jlink", "jlinkexe"):
+        return
+    wanted = list(boards)
+    if not needs_windows_driver_install(wanted):
+        return
+    argv = ["--install-probe-drivers"]
+    if len(wanted) == 1:
+        argv.extend(["--board", wanted[0]])
+    if selected:
+        argv.extend(["--runner", selected])
+    ensure_admin_or_relaunch(argv)
+
+
+def install_windows_probe_drivers(
+    boards: Optional[Iterable[str]] = None,
+    *,
+    runner: str = "",
+) -> None:
+    selected = (runner or "").strip().lower()
+    if selected in ("jlink", "jlinkexe"):
+        return
+    if os.name != "nt":
+        return
+    if not windows_is_admin():
+        die("internal: Windows driver install requires elevation")
+    wanted = list(boards) if boards else list(SUPPORTED_BOARDS)
+    reports = [inspect_board(board) for board in wanted]
+    for report in reports:
+        if report.probe == "xds110":
+            need_pack = not find_xds110_infs()
+            need_bind = report.connected and not report.driver_ok
+            if not need_pack and not need_bind:
+                continue
+            if need_pack:
+                info("Installing TI XDS110 drivers (EMUPack, unattended)")
+                _install_emupack_windows()
+            else:
+                info("Binding existing XDS110 driver package")
+                _bind_existing_windows_drivers("xds110")
+        elif report.probe == "stlink" and report.connected and not report.driver_ok:
+            info("Binding ST-LINK drivers from STM32CubeProgrammer")
+            _bind_existing_windows_drivers("stlink")
 
 
 def needs_windows_driver_install(boards: Iterable[str]) -> bool:
@@ -765,25 +851,13 @@ def ensure_probes(
         return reports
 
     if os.name == "nt":
-        for report in reports:
-            if report.probe == "xds110":
-                need_pack = not find_xds110_infs()
-                need_bind = report.connected and not report.driver_ok
-                if not need_pack and not need_bind:
-                    continue
-                if not windows_is_admin():
-                    die("internal: Windows driver install requires elevation")
-                if need_pack:
-                    info("Installing TI XDS110 drivers (EMUPack, unattended)")
-                    _install_emupack_windows()
-                else:
-                    info("Binding existing XDS110 driver package")
-                    _bind_existing_windows_drivers("xds110")
-            elif report.probe == "stlink" and report.connected and not report.driver_ok:
-                if not windows_is_admin():
-                    die("internal: Windows driver install requires elevation")
-                info("Binding ST-LINK drivers from STM32CubeProgrammer")
-                _bind_existing_windows_drivers("stlink")
+        if needs_windows_driver_install(wanted) and selected not in ("jlink", "jlinkexe"):
+            if not windows_is_admin():
+                die(
+                    "Windows debug driver is not usable yet. "
+                    "Unplug and replug the USB cable, then retry."
+                )
+            install_windows_probe_drivers(wanted, runner=selected)
     elif platform.system() == "Linux":
         if not shutil.which("lsusb"):
             _install_linux_usbutils()

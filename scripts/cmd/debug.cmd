@@ -36,10 +36,29 @@ shift
 
 :parse
 if "%~1"=="" goto after_parse
-if /i "%~1"=="--board" set "BOARD=%~2" & shift & shift & goto parse
-if /i "%~1"=="--config" set "CONFIG=%~2" & shift & shift & goto parse
-if /i "%~1"=="--runner" set "RUNNER=%~2" & shift & shift & goto parse
-if /i "%~1"=="--batch" set "BATCH=1" & shift & goto parse
+if /i "%~1"=="--board" (
+  set "BOARD=%~2"
+  shift
+  shift
+  goto parse
+)
+if /i "%~1"=="--config" (
+  set "CONFIG=%~2"
+  shift
+  shift
+  goto parse
+)
+if /i "%~1"=="--runner" (
+  set "RUNNER=%~2"
+  shift
+  shift
+  goto parse
+)
+if /i "%~1"=="--batch" (
+  set "BATCH=1"
+  shift
+  goto parse
+)
 if /i "%~1"=="--help" goto usage
 echo ERROR: unknown option %~1 1>&2
 exit /b 1

@@ -42,10 +42,29 @@ if /i "%KIND%"=="demo" set "NAME=demo"
 
 :parse
 if "%~1"=="" goto after_parse
-if /i "%~1"=="--board" set "BOARD=%~2" & shift & shift & goto parse
-if /i "%~1"=="--config" set "CONFIG=%~2" & shift & shift & goto parse
-if /i "%~1"=="--erase" set "ERASE=1" & shift & goto parse
-if /i "%~1"=="--runner" set "RUNNER=%~2" & shift & shift & goto parse
+if /i "%~1"=="--board" (
+  set "BOARD=%~2"
+  shift
+  shift
+  goto parse
+)
+if /i "%~1"=="--config" (
+  set "CONFIG=%~2"
+  shift
+  shift
+  goto parse
+)
+if /i "%~1"=="--erase" (
+  set "ERASE=1"
+  shift
+  goto parse
+)
+if /i "%~1"=="--runner" (
+  set "RUNNER=%~2"
+  shift
+  shift
+  goto parse
+)
 if /i "%~1"=="--help" goto usage
 echo ERROR: unknown option %~1 1>&2
 goto usage_error

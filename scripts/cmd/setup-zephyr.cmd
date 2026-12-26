@@ -24,16 +24,57 @@ set "DO_HELP="
 
 :parse
 if "%~1"=="" goto after_parse
-if /i "%~1"=="--status" set "DO_STATUS=1" & shift & goto parse
-if /i "%~1"=="--ensure" set "DO_ENSURE=1" & shift & goto parse
-if /i "%~1"=="--sync" set "DO_SYNC=1" & shift & goto parse
-if /i "%~1"=="--sync-manifest" set "DO_SYNC_MANIFEST=1" & shift & goto parse
-if /i "%~1"=="--check-latest" set "DO_CHECK_LATEST=1" & shift & goto parse
-if /i "%~1"=="--update" set "DO_UPDATE=1" & shift & goto parse
-if /i "%~1"=="--ensure-probes" set "DO_ENSURE_PROBES=1" & shift & goto parse
-if /i "%~1"=="--board" set "PROBE_BOARD=%~2" & shift & shift & goto parse
-if /i "%~1"=="--help" set "DO_HELP=1" & shift & goto parse
-if /i "%~1"=="-h" set "DO_HELP=1" & shift & goto parse
+if /i "%~1"=="--status" (
+  set "DO_STATUS=1"
+  shift
+  goto parse
+)
+if /i "%~1"=="--ensure" (
+  set "DO_ENSURE=1"
+  shift
+  goto parse
+)
+if /i "%~1"=="--sync" (
+  set "DO_SYNC=1"
+  shift
+  goto parse
+)
+if /i "%~1"=="--sync-manifest" (
+  set "DO_SYNC_MANIFEST=1"
+  shift
+  goto parse
+)
+if /i "%~1"=="--check-latest" (
+  set "DO_CHECK_LATEST=1"
+  shift
+  goto parse
+)
+if /i "%~1"=="--update" (
+  set "DO_UPDATE=1"
+  shift
+  goto parse
+)
+if /i "%~1"=="--ensure-probes" (
+  set "DO_ENSURE_PROBES=1"
+  shift
+  goto parse
+)
+if /i "%~1"=="--board" (
+  set "PROBE_BOARD=%~2"
+  shift
+  shift
+  goto parse
+)
+if /i "%~1"=="--help" (
+  set "DO_HELP=1"
+  shift
+  goto parse
+)
+if /i "%~1"=="-h" (
+  set "DO_HELP=1"
+  shift
+  goto parse
+)
 echo ERROR: unknown option %~1 1>&2
 exit /b 2
 

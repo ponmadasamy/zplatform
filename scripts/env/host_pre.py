@@ -172,6 +172,12 @@ def find_host_python(min_version: str = "3.12") -> Optional[str]:
     need = (int(parts[0]), int(parts[1]) if len(parts) > 1 else 0)
     refresh_windows_path()
 
+    # Wrappers may already be running under a suitable interpreter whose
+    # install location is outside the PATH / launcher search below.
+    running = sys.executable
+    if running and python_usable(running, need):
+        return str(Path(running).resolve())
+
     candidates: list[list[str]] = []
     if os.name == "nt":
         py_launcher = which("py")

@@ -42,9 +42,11 @@ try:
     )
     from host_probes import (
         cubeprogrammer_bin,
-        ensure_admin_or_relaunch,
+        elevate_windows_probe_install,
         ensure_probes,
+        install_windows_probe_drivers,
         needs_windows_driver_install,
+        windows_is_admin,
         print_probe_status,
         probe_bin_dirs,
         require_board_flash_tools,
@@ -59,9 +61,11 @@ except ImportError:  # imported as scripts.env.host_pre
     )
     from scripts.env.host_probes import (  # type: ignore
         cubeprogrammer_bin,
-        ensure_admin_or_relaunch,
+        elevate_windows_probe_install,
         ensure_probes,
+        install_windows_probe_drivers,
         needs_windows_driver_install,
+        windows_is_admin,
         print_probe_status,
         probe_bin_dirs,
         require_board_flash_tools,
@@ -1242,6 +1246,17 @@ def print_flash_layout(build_dir: Path) -> int:
             if parsed is not None:
                 flash_base = parsed
 
+    dts_txt = ""
+    if dts.is_file():
+        dts_txt = dts.read_text(encoding="utf-8", errors="replace")
+        flash_reg = re.search(
+            r'soc-nv-flash"\s*;.*?reg\s*=\s*<\s*(0x[0-9a-fA-F]+|\d+)',
+            dts_txt,
+            re.S,
+        )
+        if flash_reg:
+            flash_base = int(flash_reg.group(1), 0)
+
     load_off = load_sz = rom_off = None
     if config.is_file():
         cfg_txt = config.read_text(encoding="utf-8", errors="replace")
@@ -1265,8 +1280,7 @@ def print_flash_layout(build_dir: Path) -> int:
             print(f"  ROM_START_OFF: 0x{rom_off:X}  (MCUboot header reserve when non-zero)")
 
     code_part = None
-    if dts.is_file():
-        dts_txt = dts.read_text(encoding="utf-8", errors="replace")
+    if dts_txt:
         cm = re.search(r"zephyr,code-partition\s*=\s*&([A-Za-z0-9_]+)\s*;", dts_txt)
         if cm:
             code_part = cm.group(1)
@@ -1596,6 +1610,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         action="store_true",
         help="detect/install debug-probe drivers for supported boards",
     )
+    parser.add_argument(
+        "--install-probe-drivers",
+        action="store_true",
+        help=argparse.SUPPRESS,
+    )
     args = parser.parse_args(argv)
 
     cfg = load_toolchain()
@@ -1623,11 +1642,19 @@ def main(argv: Optional[list[str]] = None) -> int:
         print_status(report, cfg)
         return 0 if report.ready else 1
 
+    if args.install_probe_drivers:
+        boards = [args.board] if args.board else None
+        wanted = boards or ["stm3210e_eval", "lp_cc2652rb"]
+        if os.name == "nt" and not windows_is_admin():
+            elevate_windows_probe_install(wanted, runner=args.runner)
+            return 0
+        install_windows_probe_drivers(wanted, runner=args.runner)
+        return 0
+
     if args.ensure_probes and not args.ensure and not args.sync and not args.print_env and not args.print_env_cmd:
         boards = [args.board] if args.board else None
         wanted = boards or ["stm3210e_eval", "lp_cc2652rb"]
-        if needs_windows_driver_install(wanted):
-            ensure_admin_or_relaunch(argv if argv is not None else sys.argv[1:])
+        elevate_windows_probe_install(wanted, runner=args.runner)
         sdk = select_sdk(cfg)
         ensure_probes(boards=boards, sdk_path=sdk.path, install=True)
         if args.status:
@@ -1719,15 +1746,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         if args.ensure_probes:
             boards = [args.board] if args.board else None
             wanted = boards or ["stm3210e_eval", "lp_cc2652rb"]
-            if needs_windows_driver_install(wanted):
-                ensure_admin_or_relaunch(argv if argv is not None else sys.argv[1:])
+            elevate_windows_probe_install(wanted, runner=args.runner)
             ensure_probes(boards=boards, sdk_path=report.sdk.path, install=True)
         if args.require_flash_tools:
             board = args.board or default_board(cfg)
             wanted = [board]
-            selected = (args.runner or "").strip().lower()
-            if selected not in ("jlink", "jlinkexe") and needs_windows_driver_install(wanted):
-                ensure_admin_or_relaunch(argv if argv is not None else sys.argv[1:])
+            elevate_windows_probe_install(wanted, runner=args.runner)
             require_board_flash_tools(board, sdk_path=report.sdk.path, runner=args.runner)
         return 0 if report.ready else 1
 

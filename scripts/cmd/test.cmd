@@ -26,11 +26,20 @@ if not "%FIRST%"=="" if /i not "%FIRST:~0,2%"=="--" (
 
 :parse
 if "%~1"=="" goto after_parse
-if /i "%~1"=="--board" set "BOARD=%~2" & shift & shift & goto parse
-if /i "%~1"=="--native" set "NATIVE=1" & shift & goto parse
+if /i "%~1"=="--board" (
+  set "BOARD=%~2"
+  shift
+  shift
+  goto parse
+)
+if /i "%~1"=="--native" (
+  set "NATIVE=1"
+  shift
+  goto parse
+)
 if /i "%~1"=="--help" goto usage
 echo ERROR: unknown option %~1 1>&2
-goto usage
+goto usage_error
 
 :after_parse
 call "%ZP_CMD%common.cmd" setup_env
@@ -80,3 +89,7 @@ exit /b %ERRORLEVEL%
 :usage
 echo Usage: scripts\cmd\test.cmd [platform/smoke] [--board BOARD] [--native]
 exit /b 0
+
+:usage_error
+echo Usage: scripts\cmd\test.cmd [platform/smoke] [--board BOARD] [--native]
+exit /b 1
