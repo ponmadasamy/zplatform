@@ -225,7 +225,7 @@ function Resolve-ZPlatformBuildDir {
     if ($Config) {
         $dir = Get-ZPlatformBuildDir -Board $Board -Kind $Kind -Name $Name -Config $Config
         if (-not (Test-Path (Join-Path $dir "zephyr"))) {
-            $avail = Get-ZPlatformAvailableConfigs -Board $Board -Kind $Kind -Name $Name
+            $avail = @(Get-ZPlatformAvailableConfigs -Board $Board -Kind $Kind -Name $Name)
             $hint = if ($avail.Count) { "available: $($avail -join ', ')" } else { "none built yet" }
             throw "no build at $dir ($hint)"
         }
@@ -242,12 +242,12 @@ function Resolve-ZPlatformBuildDir {
         }
     }
 
-    $avail = Get-ZPlatformAvailableConfigs -Board $Board -Kind $Kind -Name $Name
+    $avail = @(Get-ZPlatformAvailableConfigs -Board $Board -Kind $Kind -Name $Name)
     if ($avail.Count -eq 0) {
         throw "no builds for $Kind/$Name on $Board - run build first"
     }
     if ($avail.Count -eq 1) {
-        $c = $avail[0]
+        $c = [string]$avail[0]
         return @{
             Board = $Board; Kind = $Kind; Name = $Name; Config = $c
             BuildDir = (Get-ZPlatformBuildDir -Board $Board -Kind $Kind -Name $Name -Config $c)
