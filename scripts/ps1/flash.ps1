@@ -52,6 +52,9 @@ if ($Kind) {
 } else {
     $meta = Read-ZPlatformLastBuild
     if (-not $meta) { throw "no previous build metadata - build first or pass demo|sample" }
+    if ($Board -and $Board -ne $meta.board) {
+        throw "saved build targets $($meta.board); select a $Board build with demo|sample"
+    }
     if ($Config -and $Config -ne $meta.configuration) {
         if (-not $Board) { $Board = $meta.board }
         $resolved = Resolve-ZPlatformBuildDir -Board $Board -Kind $meta.kind -Name $meta.application -Config $Config
@@ -60,9 +63,6 @@ if ($Kind) {
         $cfg = $resolved.Config
         $Board = $resolved.Board
     } else {
-        if ($Board -and $Board -ne $meta.board) {
-            throw "saved build targets $($meta.board); select a $Board build with demo|sample"
-        }
         $Board = $meta.board
         $buildDir = $meta.build_dir
         $appName = $meta.application

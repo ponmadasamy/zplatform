@@ -146,15 +146,15 @@ if ($Kind) {
 } else {
     $meta = Read-ZPlatformLastBuild
     if (-not $meta) { throw "no previous build - build first" }
+    if ($Board -and $Board -ne $meta.board) {
+        throw "saved build targets $($meta.board); select a $Board build with demo|sample"
+    }
     if ($Config -and $Config -ne $meta.configuration) {
         if (-not $Board) { $Board = $meta.board }
         $resolved = Resolve-ZPlatformBuildDir -Board $Board -Kind $meta.kind -Name $meta.application -Config $Config
         $buildDir = $resolved.BuildDir
         $Board = $resolved.Board
     } else {
-        if ($Board -and $Board -ne $meta.board) {
-            throw "saved build targets $($meta.board); select a $Board build with demo|sample"
-        }
         $Board = $meta.board
         $buildDir = $meta.build_dir
         if (-not (Test-Path (Join-Path $buildDir "zephyr"))) {

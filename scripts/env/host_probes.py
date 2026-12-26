@@ -677,18 +677,18 @@ def ensure_admin_or_relaunch(argv: list[str]) -> None:
         return
     script = Path(__file__).resolve().parent / "zplatform_env.py"
 
-    def win_quote(value: str) -> str:
-        return '"' + value.replace('"', '\\"') + '"'
+    def ps_single(value: str) -> str:
+        return "'" + value.replace("'", "''") + "'"
 
-    arg_list = ",".join(win_quote(a) for a in [str(script), *argv])
+    cmdline = subprocess.list2cmdline([str(script), *argv])
     ps = (
         "$p = Start-Process -FilePath {py} -ArgumentList {args} "
         "-Verb RunAs -Wait -PassThru -WorkingDirectory {cwd}; "
         "if ($null -eq $p) {{ exit 1223 }}; exit $p.ExitCode"
     ).format(
-        py=win_quote(str(sys.executable)),
-        args=arg_list,
-        cwd=win_quote(str(Path.cwd())),
+        py=ps_single(str(sys.executable)),
+        args=ps_single(cmdline),
+        cwd=ps_single(str(Path.cwd())),
     )
     info("Probe driver install needs Administrator — requesting elevation")
     proc = subprocess.run(
