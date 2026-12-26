@@ -20,15 +20,9 @@ set "KIND=%~1"
 shift
 set "NAME="
 if /i "%KIND%"=="sample" (
-  if "%~1"=="" (
-    echo ERROR: sample requires a name 1>&2
-    exit /b 1
-  )
+  if "%~1"=="" goto sample_requires_name
   set "SAMPLE_ARG=%~1"
-  if /i "%SAMPLE_ARG:~0,2%"=="--" (
-    echo ERROR: sample requires a name 1>&2
-    exit /b 1
-  )
+  if /i "!SAMPLE_ARG:~0,2!"=="--" goto sample_requires_name
   set "NAME=%~1"
   shift
 )
@@ -132,6 +126,10 @@ call "%ZP_CMD%common.cmd" write_last_build "%BOARD%" "%APP_NAME%" "%BUILD_DIR%" 
 
 echo Build complete: %BUILD_DIR%
 exit /b 0
+
+:sample_requires_name
+echo ERROR: sample requires a name 1>&2
+exit /b 1
 
 :usage
 echo Usage:

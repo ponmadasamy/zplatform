@@ -19,25 +19,23 @@ if /i "%~1"=="--help" goto usage
 if /i "%~1"=="-h" goto usage
 
 set "FIRST=%~1"
-if not "%FIRST%"=="" if /i not "%FIRST:~0,2%"=="--" (
-  set "KIND=%~1"
-  shift
-  if /i "!KIND!"=="sample" (
-    if "%~1"=="" (
-      echo ERROR: sample name required 1>&2
-      exit /b 1
-    )
-    set "NAME=%~1"
-    shift
-  )
-)
+if "%FIRST%"=="" goto parse
+if /i "%FIRST:~0,2%"=="--" goto parse
+set "KIND=%FIRST%"
+shift
+if /i not "%KIND%"=="sample" goto parse
+if "%~1"=="" goto sample_name_required
+set "SAMPLE_ARG=%~1"
+if /i "!SAMPLE_ARG:~0,2!"=="--" goto sample_name_required
+set "NAME=%~1"
+shift
 
 :parse
 if "%~1"=="" goto after_parse
 if /i "%~1"=="--board" set "BOARD=%~2" & shift & shift & goto parse
 if /i "%~1"=="--help" goto usage
 echo ERROR: unknown option %~1 1>&2
-goto usage
+goto usage_error
 
 :after_parse
 call "%ZP_CMD%common.cmd" setup_env
@@ -69,3 +67,11 @@ exit /b 0
 :usage
 echo Usage: scripts\cmd\profile.cmd [demo^|sample NAME] [--board BOARD]
 exit /b 0
+
+:usage_error
+echo Usage: scripts\cmd\profile.cmd [demo^|sample NAME] [--board BOARD]
+exit /b 1
+
+:sample_name_required
+echo ERROR: sample name required 1>&2
+exit /b 1

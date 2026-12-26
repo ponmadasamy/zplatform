@@ -23,18 +23,16 @@ if /i "%~1"=="--help" goto usage
 if /i "%~1"=="-h" goto usage
 
 set "FIRST=%~1"
-if not "%FIRST%"=="" if /i not "%FIRST:~0,2%"=="--" (
-  set "KIND=%~1"
-  shift
-  if /i "!KIND!"=="sample" (
-    if "%~1"=="" (
-      echo ERROR: sample name required 1>&2
-      exit /b 1
-    )
-    set "NAME=%~1"
-    shift
-  )
-)
+if "%FIRST%"=="" goto parse
+if /i "%FIRST:~0,2%"=="--" goto parse
+set "KIND=%FIRST%"
+shift
+if /i not "%KIND%"=="sample" goto parse
+if "%~1"=="" goto sample_name_required
+set "SAMPLE_ARG=%~1"
+if /i "!SAMPLE_ARG:~0,2!"=="--" goto sample_name_required
+set "NAME=%~1"
+shift
 
 :parse
 if "%~1"=="" goto after_parse
@@ -67,3 +65,7 @@ echo.
 echo  Starts OpenOCD, waits for GDB port 3333, then attaches GDB.
 echo  --batch  Non-interactive smoke attach (print pc/bt and quit).
 exit /b 0
+
+:sample_name_required
+echo ERROR: sample name required 1>&2
+exit /b 1
