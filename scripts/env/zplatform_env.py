@@ -1725,7 +1725,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         if args.require_flash_tools:
             board = args.board or default_board(cfg)
             wanted = [board]
-            if needs_windows_driver_install(wanted):
+            selected = (args.runner or "").strip().lower()
+            if selected not in ("jlink", "jlinkexe") and needs_windows_driver_install(wanted):
                 ensure_admin_or_relaunch(argv if argv is not None else sys.argv[1:])
             require_board_flash_tools(board, sdk_path=report.sdk.path, runner=args.runner)
         return 0 if report.ready else 1

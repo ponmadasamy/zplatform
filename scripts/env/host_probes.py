@@ -354,25 +354,53 @@ def find_stlink_infs() -> list[Path]:
     return found
 
 
+def _udev_rule_grants(text: str, vendor: str, pid: str) -> bool:
+    vendor = vendor.lower()
+    pid = pid.lower()
+    vendor_token = f'idvendor}}=="{vendor}"'
+    pid_token = f'idproduct}}=="{pid}"'
+    for raw in text.splitlines():
+        line = raw.split("#", 1)[0].strip().lower()
+        if not line:
+            continue
+        compact = "".join(line.split())
+        if vendor_token not in compact or pid_token not in compact:
+            continue
+        if "mode=" in compact or "uaccess" in compact or "group=" in compact:
+            return True
+    return False
+
+
 def _linux_udev_ready(probe: str, pid: Optional[str] = None) -> tuple[bool, str]:
-    rules_dir = Path("/etc/udev/rules.d")
     if probe == "xds110":
-        needles = ["0451", "bef3"]
+        wanted = [("0451", "bef3")]
+    elif pid:
+        wanted = [("0483", pid.lower())]
     else:
-        needles = ["0483", (pid or "").lower()] if pid else ["0483"]
-        if not pid:
-            # Require every recognized ST-LINK PID when no device is attached.
-            needles = ["0483", *[p.lower() for p in sorted(STLINK_PIDS)]]
-    for folder in (rules_dir, Path("/lib/udev/rules.d"), Path("/usr/lib/udev/rules.d")):
+        wanted = [("0483", p.lower()) for p in sorted(STLINK_PIDS)]
+
+    covered: set[tuple[str, str]] = set()
+    matched_file = ""
+    for folder in (
+        Path("/etc/udev/rules.d"),
+        Path("/lib/udev/rules.d"),
+        Path("/usr/lib/udev/rules.d"),
+    ):
         if not folder.is_dir():
             continue
         for rule in folder.glob("*.rules"):
             try:
-                text = rule.read_text(encoding="utf-8", errors="ignore").lower()
+                text = rule.read_text(encoding="utf-8", errors="ignore")
             except OSError:
                 continue
-            if all(n in text for n in needles if n):
-                return True, f"udev rules in {rule}"
+            for vendor, product in wanted:
+                if (vendor, product) in covered:
+                    continue
+                if _udev_rule_grants(text, vendor, product):
+                    covered.add((vendor, product))
+                    matched_file = str(rule)
+    if len(covered) == len(wanted):
+        return True, f"udev rules in {matched_file}"
     missing = pid.lower() if pid else probe
     return False, f"udev rules missing for {missing}"
 
@@ -682,16 +710,43 @@ def needs_windows_driver_install(boards: Iterable[str]) -> bool:
     return False
 
 
+def _install_linux_usbutils() -> None:
+    if shutil.which("lsusb"):
+        return
+    apt = shutil.which("apt-get")
+    if not apt:
+        warn("lsusb not found and apt-get is unavailable; USB discovery stays limited")
+        return
+    info("Installing usbutils for probe discovery")
+    try:
+        if os.geteuid() == 0:  # type: ignore[attr-defined]
+            _run_checked([apt, "install", "-y", "--no-install-recommends", "usbutils"])
+        elif shutil.which("sudo"):
+            _run_checked(["sudo", apt, "install", "-y", "--no-install-recommends", "usbutils"])
+        else:
+            warn("lsusb not found and sudo is unavailable; USB discovery stays limited")
+    except SystemExit:
+        warn("usbutils install failed; USB discovery stays limited")
+
+
 def ensure_probes(
     *,
     boards: Optional[Iterable[str]] = None,
     sdk_path: Optional[str] = None,
     install: bool = True,
+    runner: str = "",
 ) -> list[ProbeReport]:
     wanted = list(boards) if boards else list(SUPPORTED_BOARDS)
+    selected = (runner or "").strip().lower()
     reports = [inspect_board(board, sdk_path=sdk_path) for board in wanted]
 
     if not install:
+        return reports
+
+    # J-Link talks to its own USB stack and does not need ST-LINK/XDS110 drivers.
+    if selected in ("jlink", "jlinkexe"):
+        if not runner_available(selected, sdk_path=sdk_path):
+            die("requested runner 'jlink' is not available")
         return reports
 
     if os.name == "nt":
@@ -715,16 +770,13 @@ def ensure_probes(
                 info("Binding ST-LINK drivers from STM32CubeProgrammer")
                 _bind_existing_windows_drivers("stlink")
     elif platform.system() == "Linux":
+        if not shutil.which("lsusb"):
+            _install_linux_usbutils()
+            reports = [inspect_board(board, sdk_path=sdk_path) for board in wanted]
         need_udev = any(
             (r.probe in ("xds110", "stlink") and not r.driver_ok) for r in reports
         )
         if need_udev:
-            if not shutil.which("lsusb"):
-                info("Installing usbutils for probe discovery")
-                if os.geteuid() == 0:  # type: ignore[attr-defined]
-                    _run_checked(["apt-get", "install", "-y", "--no-install-recommends", "usbutils"])
-                elif shutil.which("sudo"):
-                    _run_checked(["sudo", "apt-get", "install", "-y", "--no-install-recommends", "usbutils"])
             info("Installing Linux udev rules for ZPlatform probes")
             _install_linux_udev(r.probe for r in reports)
 
@@ -753,12 +805,19 @@ def require_board_flash_tools(
     sdk_path: Optional[str] = None,
     runner: str = "",
 ) -> None:
-    reports = ensure_probes(boards=[board], sdk_path=sdk_path, install=True)
-    report = reports[0]
     selected = (runner or "").strip()
+    reports = ensure_probes(
+        boards=[board],
+        sdk_path=sdk_path,
+        install=True,
+        runner=selected,
+    )
+    report = reports[0]
     if selected:
         if not runner_available(selected, sdk_path=sdk_path):
             die(f"{board}: requested runner '{selected}' is not available")
+        if selected.lower() in ("jlink", "jlinkexe"):
+            return
     elif not report.runner_ok:
         die(f"{board}: flash/debug runner missing")
     if report.connected and not report.driver_ok:
