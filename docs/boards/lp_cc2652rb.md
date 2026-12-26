@@ -76,6 +76,8 @@ Default ZPlatform board remains `stm3210e_eval`.
 
 1. Connect the LaunchPad micro-USB (XDS110).
 2. Fit RESET, TMS, TCK, TDO, TDI, TXD, and RXD jumpers.
+   Factory CC26x2 LaunchPads leave TDO and TDI open and use 2-pin cJTAG.
+   Zephyr SDK OpenOCD talks 4-pin JTAG, so TDO and TDI must be fitted.
 3. Open the XDS110 Application/User UART at 115200.
 4. Flash:
 
