@@ -93,7 +93,7 @@ if not defined BOOT_PY (
   exit /b 1
 )
 
-set "PY_ARGS=%ZPLATFORM_ENV_PY%"
+set "PY_ARGS="
 if defined DO_STATUS set "PY_ARGS=!PY_ARGS! --status"
 if defined DO_ENSURE set "PY_ARGS=!PY_ARGS! --ensure"
 if defined DO_SYNC set "PY_ARGS=!PY_ARGS! --sync"
@@ -101,11 +101,15 @@ if defined DO_SYNC_MANIFEST set "PY_ARGS=!PY_ARGS! --sync-manifest"
 if defined DO_CHECK_LATEST set "PY_ARGS=!PY_ARGS! --check-latest"
 if defined DO_UPDATE set "PY_ARGS=!PY_ARGS! --update"
 if defined DO_ENSURE_PROBES set "PY_ARGS=!PY_ARGS! --ensure-probes"
-if defined PROBE_BOARD set "PY_ARGS=!PY_ARGS! --board !PROBE_BOARD!"
+if defined PROBE_BOARD set "PY_ARGS=!PY_ARGS! --board "!PROBE_BOARD!""
 
 if not defined DO_STATUS if not defined DO_ENSURE if not defined DO_SYNC if not defined DO_SYNC_MANIFEST if not defined DO_CHECK_LATEST if not defined DO_UPDATE if not defined DO_ENSURE_PROBES (
   set "PY_ARGS=!PY_ARGS! --ensure --status"
 )
 
-%BOOT_PY% !PY_ARGS!
+if /i "!BOOT_PY!"=="py -3.12" (
+  py -3.12 "!ZPLATFORM_ENV_PY!" !PY_ARGS!
+) else (
+  "!BOOT_PY!" "!ZPLATFORM_ENV_PY!" !PY_ARGS!
+)
 exit /b %ERRORLEVEL%
