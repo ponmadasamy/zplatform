@@ -94,7 +94,13 @@ set "APP_FWD=%APP_PATH:\=/%"
 set "CMAKE_ARGS=-b %BOARD% -d %BUILD_FWD% %APP_FWD% -- -DBOARD_ROOT=%ROOT_FWD% -DZEPHYR_EXTRA_MODULES=%ROOT_FWD%"
 if defined EXTRA set "CMAKE_ARGS=!CMAKE_ARGS! !EXTRA!"
 if defined MCUBOOT (
-  set "OVERLAY=%ZPLATFORM_ROOT%\boards\st\%BOARD%\%BOARD%_mcuboot.overlay"
+  set "OVERLAY="
+  if exist "%ZPLATFORM_ROOT%\boards\st\%BOARD%\%BOARD%_mcuboot.overlay" set "OVERLAY=%ZPLATFORM_ROOT%\boards\st\%BOARD%\%BOARD%_mcuboot.overlay"
+  if exist "%ZPLATFORM_ROOT%\boards\ti\%BOARD%\%BOARD%_mcuboot.overlay" set "OVERLAY=%ZPLATFORM_ROOT%\boards\ti\%BOARD%\%BOARD%_mcuboot.overlay"
+  if not defined OVERLAY (
+    echo ERROR: MCUboot overlay not found for board %BOARD% 1>&2
+    exit /b 1
+  )
   if not exist "!OVERLAY!" (
     echo ERROR: MCUboot overlay not found for board %BOARD% 1>&2
     exit /b 1

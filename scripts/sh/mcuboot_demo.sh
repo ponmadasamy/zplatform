@@ -82,10 +82,11 @@ if [[ ! -f "${KEY}" ]]; then
 	exit 1
 fi
 
-MCUBOOT_CONF="${ROOT}/boards/st/${BOARD}/support/mcuboot.conf"
-MCUBOOT_OV="${ROOT}/boards/st/${BOARD}/support/mcuboot.overlay"
-if [[ ! -f "${MCUBOOT_CONF}" ]]; then
-	echo "error: no MCUboot support for board '${BOARD}' (expected ${MCUBOOT_CONF})" >&2
+BOARD_DIR="$(zplatform_board_dir "${BOARD}" || true)"
+MCUBOOT_CONF="${BOARD_DIR}/support/mcuboot.conf"
+MCUBOOT_OV="${BOARD_DIR}/support/mcuboot.overlay"
+if [[ -z "${BOARD_DIR}" || ! -f "${MCUBOOT_CONF}" ]]; then
+	echo "error: no MCUboot support for board '${BOARD}' (expected boards/<vendor>/${BOARD}/support/mcuboot.conf)" >&2
 	exit 1
 fi
 
@@ -128,8 +129,8 @@ WEST_BIN="$(zplatform_venv_west)"
 		"-DBOARD_ROOT=${ROOT_FWD}" \
 		"-DZEPHYR_EXTRA_MODULES=${ROOT_FWD}" \
 		"-DZPLATFORM_ROOT=${ROOT_FWD}" \
-		"-DCONF_FILE=${ROOT_FWD}/boards/st/${BOARD}/support/mcuboot.conf" \
-		"-DDTC_OVERLAY_FILE=${ROOT_FWD}/boards/st/${BOARD}/support/mcuboot.overlay"
+		"-DCONF_FILE=${MCUBOOT_CONF}" \
+		"-DDTC_OVERLAY_FILE=${MCUBOOT_OV}"
 )
 
 echo "=== 2) Build + sign application (slot0, v1 via west/imgtool) ==="

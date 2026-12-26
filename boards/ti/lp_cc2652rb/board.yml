@@ -1,0 +1,9 @@
+# Copyright (c) 2026 ZPlatform contributors
+# SPDX-License-Identifier: Apache-2.0
+
+board:
+  name: lp_cc2652rb
+  full_name: LP-CC2652RB
+  vendor: ti
+  socs:
+    - name: cc2652r

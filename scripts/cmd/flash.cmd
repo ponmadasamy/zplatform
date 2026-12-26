@@ -52,9 +52,6 @@ goto usage
 call "%ZP_CMD%common.cmd" setup_env
 if errorlevel 1 exit /b 1
 
-"%ZPLATFORM_PY%" "%ZPLATFORM_ENV_PY%" --require-flash-tools
-if errorlevel 1 exit /b 1
-
 if defined KIND (
   if not defined BOARD set "BOARD=%ZPLATFORM_DEFAULT_BOARD%"
   call "%ZP_CMD%common.cmd" resolve_app "%KIND%" "%NAME%" "!BOARD!"
@@ -89,6 +86,9 @@ if defined KIND (
     exit /b 1
   )
 )
+
+"%ZPLATFORM_PY%" "%ZPLATFORM_ENV_PY%" --require-flash-tools --board !BOARD!
+if errorlevel 1 exit /b 1
 
 set "FLASH_ARGS=-d %BUILD_DIR%"
 if defined ERASE set "FLASH_ARGS=!FLASH_ARGS! --erase"

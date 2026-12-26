@@ -12,6 +12,17 @@ $script:ZPlatformEnvPy = Join-Path $script:ZPlatformRoot "scripts\env\zplatform_
 
 function Get-ZPlatformRoot { return $script:ZPlatformRoot }
 
+function Get-ZPlatformBoardDir {
+    param([Parameter(Mandatory = $true)][string]$Board)
+    $boardsRoot = Join-Path $script:ZPlatformRoot "boards"
+    if (-not (Test-Path -LiteralPath $boardsRoot)) { return $null }
+    $match = Get-ChildItem -LiteralPath $boardsRoot -Directory -ErrorAction SilentlyContinue |
+        ForEach-Object { Join-Path $_.FullName $Board } |
+        Where-Object { Test-Path -LiteralPath $_ } |
+        Select-Object -First 1
+    return $match
+}
+
 function Get-ZPlatformVenvPython {
     $p = Join-Path $script:ZPlatformRoot ".venv\Scripts\python.exe"
     if (-not (Test-Path $p)) { throw "Missing $p - run: .\scripts\ps1\setup-zephyr.ps1 first" }

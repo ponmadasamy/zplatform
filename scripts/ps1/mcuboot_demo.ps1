@@ -81,10 +81,11 @@ $west = Get-ZPlatformVenvWest
 $py = Get-ZPlatformVenvPython
 $imgtool = Join-Path $ws 'bootloader\mcuboot\scripts\imgtool.py'
 $mcubootSrc = Join-Path $ws 'bootloader\mcuboot\boot\zephyr'
-$mcubootConf = Join-Path $root "boards\st\$Board\support\mcuboot.conf"
-$mcubootOv = Join-Path $root "boards\st\$Board\support\mcuboot.overlay"
-if (-not (Test-Path -LiteralPath $mcubootConf)) {
-    throw "no MCUboot support for board '$Board' (expected $mcubootConf)"
+$boardDir = Get-ZPlatformBoardDir -Board $Board
+$mcubootConf = if ($boardDir) { Join-Path $boardDir "support\mcuboot.conf" } else { $null }
+$mcubootOv = if ($boardDir) { Join-Path $boardDir "support\mcuboot.overlay" } else { $null }
+if (-not $mcubootConf -or -not (Test-Path -LiteralPath $mcubootConf)) {
+    throw "no MCUboot support for board '$Board' (expected boards/<vendor>/$Board/support/mcuboot.conf)"
 }
 
 $mcubootDir = Get-ZPlatformBuildDir -Board $Board -Kind 'boot' -Name 'mcuboot' -Config 'default'

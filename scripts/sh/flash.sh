@@ -74,7 +74,6 @@ done
 zplatform_setup_env
 ROOT_PY="$(zplatform_venv_python)"
 ROOT="$(zplatform_root)"
-"${ROOT_PY}" "${ROOT}/scripts/env/zplatform_env.py" --require-flash-tools >/dev/null
 
 CFG=""
 if [[ -n "${KIND}" ]]; then
@@ -98,6 +97,8 @@ else
 		fi
 	fi
 fi
+
+"${ROOT_PY}" "${ROOT}/scripts/env/zplatform_env.py" --require-flash-tools --board "${BOARD}"
 
 echo "Flashing board=${BOARD} app=${APP_DISP} config=${CFG} dir=${BUILD_DIR}"
 

@@ -84,6 +84,10 @@ else
 	fi
 fi
 
+ROOT_PY="$(zplatform_venv_python)"
+ROOT="$(zplatform_root)"
+"${ROOT_PY}" "${ROOT}/scripts/env/zplatform_env.py" --require-flash-tools --board "${BOARD}"
+
 ELF="${BUILD_DIR}/zephyr/zephyr.elf"
 if [[ ! -f "${ELF}" ]]; then
 	echo "error: ELF not found: ${ELF}" >&2

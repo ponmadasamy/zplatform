@@ -124,9 +124,10 @@ CMAKE_ARGS=(
 
 OVERLAYS=()
 if [[ "${MCUBOOT}" -eq 1 ]]; then
-	OVERLAY="${ROOT}/boards/st/${BOARD}/${BOARD}_mcuboot.overlay"
-	if [[ ! -f "${OVERLAY}" ]]; then
-		echo "error: MCUboot overlay not found for board ${BOARD} (expected ${OVERLAY})" >&2
+	BOARD_DIR="$(zplatform_board_dir "${BOARD}" || true)"
+	OVERLAY="${BOARD_DIR}/${BOARD}_mcuboot.overlay"
+	if [[ -z "${BOARD_DIR}" || ! -f "${OVERLAY}" ]]; then
+		echo "error: MCUboot overlay not found for board ${BOARD} (expected boards/<vendor>/${BOARD}/${BOARD}_mcuboot.overlay)" >&2
 		exit 1
 	fi
 	OVERLAYS+=("${OVERLAY}")

@@ -32,7 +32,10 @@ if exist "%ZPLATFORM_ROOT%\config\toolchain.yml" (
 exit /b 0
 
 :ensure_venv
-if exist "%ZPLATFORM_PY%" exit /b 0
+if exist "%ZPLATFORM_PY%" (
+  "%ZPLATFORM_PY%" -c "import sys; raise SystemExit(0 if sys.version_info >= (3,12) else 1)" >nul 2>&1
+  if not errorlevel 1 exit /b 0
+)
 call "%ZPLATFORM_CMD_DIR%\setup-zephyr.cmd" --ensure
 exit /b %ERRORLEVEL%
 

@@ -41,8 +41,6 @@ Examples:
 }
 
 Initialize-ZPlatformEnv
-& (Get-ZPlatformVenvPython) $script:ZPlatformEnvPy --require-flash-tools
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 if ($Kind) {
     if (-not $Board) { $Board = $script:ZPlatformDefaultBoard }
@@ -71,6 +69,9 @@ if ($Kind) {
         }
     }
 }
+
+& (Get-ZPlatformVenvPython) $script:ZPlatformEnvPy --require-flash-tools --board $Board
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $flashArgs = @("-d", $buildDir)
 if ($Erase) { $flashArgs += "--erase" }

@@ -150,13 +150,18 @@ if ($Kind) {
         if (-not $Board) { $Board = $meta.board }
         $resolved = Resolve-ZPlatformBuildDir -Board $Board -Kind $meta.kind -Name $meta.application -Config $Config
         $buildDir = $resolved.BuildDir
+        $Board = $resolved.Board
     } else {
+        $Board = $meta.board
         $buildDir = $meta.build_dir
         if (-not (Test-Path (Join-Path $buildDir "zephyr"))) {
             throw "last build missing at $buildDir - rebuild or pass demo|sample -Config"
         }
     }
 }
+
+& (Get-ZPlatformVenvPython) $script:ZPlatformEnvPy --require-flash-tools --board $Board
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $elf = Join-Path $buildDir "zephyr\zephyr.elf"
 if (-not (Test-Path $elf)) { throw "ELF missing: $elf - build first" }

@@ -18,9 +18,9 @@ zplatform_root() {
 zplatform_venv_python() {
 	local root
 	root="$(zplatform_root)"
-	if [[ -x "${root}/.venv/bin/python" ]]; then
+	if [[ -x "${root}/.venv/bin/python" ]] && "${root}/.venv/bin/python" -c 'import sys' >/dev/null 2>&1; then
 		echo "${root}/.venv/bin/python"
-	elif [[ -x "${root}/.venv/Scripts/python.exe" ]]; then
+	elif [[ -f "${root}/.venv/Scripts/python.exe" ]] && "${root}/.venv/Scripts/python.exe" -c 'import sys' >/dev/null 2>&1; then
 		echo "${root}/.venv/Scripts/python.exe"
 	else
 		return 1
@@ -421,6 +421,18 @@ zplatform_board_root_arg() {
 	local root
 	root="$(zplatform_root)"
 	echo "-DBOARD_ROOT=${root}"
+}
+
+zplatform_board_dir() {
+	local board="$1" root vendor
+	root="$(zplatform_root)"
+	for vendor in "${root}/boards/"*; do
+		if [[ -d "${vendor}/${board}" ]]; then
+			echo "${vendor}/${board}"
+			return 0
+		fi
+	done
+	return 1
 }
 
 zplatform_load_default_board

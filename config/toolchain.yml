@@ -30,6 +30,9 @@ tools:
   cmake: {}
   ninja: {}
   git: {}
+  dtc: {}
+  gperf: {}
+  sevenzip: {}
 
 workspace:
   # Default west workspace under $HOME — same as Zephyr getting-started.
