@@ -366,7 +366,7 @@ def _udev_rule_grants(text: str, vendor: str, pid: str) -> bool:
         compact = "".join(line.split())
         if vendor_token not in compact or pid_token not in compact:
             continue
-        if "uaccess" in compact:
+        if 'tag+="uaccess"' in compact or 'tag="uaccess"' in compact:
             return True
         mode = None
         if 'mode="' in compact:
