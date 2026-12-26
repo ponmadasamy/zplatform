@@ -24,14 +24,12 @@ set "CFG="
 if /i "%~1"=="--help" goto usage
 if /i "%~1"=="-h" goto usage
 
-if not "%~1"=="" if /i not "%~1:~0,2%"=="--" (
+set "FIRST=%~1"
+if not "%FIRST%"=="" if /i not "%FIRST:~0,2%"=="--" (
   set "KIND=%~1"
   shift
   if /i "!KIND!"=="sample" (
-    if "%~1"=="" (
-      echo ERROR: sample name required 1>&2
-      exit /b 1
-    )
+    if "%~1"=="" goto sample_name_required
     set "NAME=%~1"
     shift
   )
@@ -46,7 +44,7 @@ if /i "%~1"=="--erase" set "ERASE=1" & shift & goto parse
 if /i "%~1"=="--runner" set "RUNNER=%~2" & shift & shift & goto parse
 if /i "%~1"=="--help" goto usage
 echo ERROR: unknown option %~1 1>&2
-goto usage
+goto usage_error
 
 :after_parse
 call "%ZP_CMD%common.cmd" setup_env
@@ -58,18 +56,13 @@ if defined KIND (
   if errorlevel 1 exit /b 1
   if not defined CONFIG set "CONFIG=default"
   call "%ZP_CMD%common.cmd" build_dir "!BOARD!" "!APP_KIND!" "!APP_NAME!" "!CONFIG!"
-  if not exist "!BUILD_DIR!\zephyr" (
-    echo ERROR: no build at !BUILD_DIR! — build first or pass --config 1>&2
-    exit /b 1
-  )
+  if not exist "!BUILD_DIR!\zephyr" goto missing_build
   set "APP_DISP=!APP_NAME!"
   set "CFG=!CONFIG!"
 ) else (
+  set "REQ_BOARD=!BOARD!"
   set "META=%ZPLATFORM_ROOT%\build\.zplatform-last-build"
-  if not exist "!META!" (
-    echo ERROR: no previous build metadata 1>&2
-    exit /b 1
-  )
+  if not exist "!META!" goto missing_meta
   for /f "usebackq tokens=1,* delims==" %%A in ("!META!") do (
     if /i "%%A"=="board" set "BOARD=%%B"
     if /i "%%A"=="build_dir" set "BUILD_DIR=%%B"
@@ -77,17 +70,19 @@ if defined KIND (
     if /i "%%A"=="configuration" set "CFG=%%B"
     if /i "%%A"=="kind" set "KIND=%%B"
   )
+  if defined REQ_BOARD if /i not "!REQ_BOARD!"=="!BOARD!" goto board_mismatch
   if defined CONFIG if /i not "!CONFIG!"=="!CFG!" (
     call "%ZP_CMD%common.cmd" build_dir "!BOARD!" "!KIND!" "!APP_DISP!" "!CONFIG!"
     set "CFG=!CONFIG!"
   )
-  if not exist "!BUILD_DIR!\zephyr" (
-    echo ERROR: last build missing at !BUILD_DIR! 1>&2
-    exit /b 1
-  )
+  if not exist "!BUILD_DIR!\zephyr" goto last_build_missing
 )
 
-"%ZPLATFORM_PY%" "%ZPLATFORM_ENV_PY%" --require-flash-tools --board !BOARD!
+if defined RUNNER (
+  "%ZPLATFORM_PY%" "%ZPLATFORM_ENV_PY%" --require-flash-tools --board !BOARD! --runner !RUNNER!
+) else (
+  "%ZPLATFORM_PY%" "%ZPLATFORM_ENV_PY%" --require-flash-tools --board !BOARD!
+)
 if errorlevel 1 exit /b 1
 
 set "FLASH_ARGS=-d %BUILD_DIR%"
@@ -97,13 +92,38 @@ if defined RUNNER set "FLASH_ARGS=!FLASH_ARGS! -r %RUNNER%"
 echo Flashing board=%BOARD% app=%APP_DISP% config=%CFG% dir=%BUILD_DIR%
 set "WEST_CMDLINE=flash !FLASH_ARGS!"
 call "%ZP_CMD%common.cmd" west
-if errorlevel 1 (
-  echo ERROR: west flash failed 1>&2
-  exit /b 1
-)
+if errorlevel 1 goto west_flash_failed
 echo Flash complete.
 exit /b 0
 
 :usage
 echo Usage: scripts\cmd\flash.cmd [demo^|sample NAME] [--board BOARD] [--config CFG] [--erase] [--runner NAME]
 exit /b 0
+
+:usage_error
+echo Usage: scripts\cmd\flash.cmd [demo^|sample NAME] [--board BOARD] [--config CFG] [--erase] [--runner NAME]
+exit /b 1
+
+:sample_name_required
+echo ERROR: sample name required 1>&2
+exit /b 1
+
+:missing_build
+echo ERROR: no build at !BUILD_DIR! - build first or pass --config 1>&2
+exit /b 1
+
+:missing_meta
+echo ERROR: no previous build metadata 1>&2
+exit /b 1
+
+:board_mismatch
+echo ERROR: saved build targets !BOARD!; select a !REQ_BOARD! build with demo^|sample 1>&2
+exit /b 1
+
+:last_build_missing
+echo ERROR: last build missing at !BUILD_DIR! 1>&2
+exit /b 1
+
+:west_flash_failed
+echo ERROR: west flash failed 1>&2
+exit /b 1

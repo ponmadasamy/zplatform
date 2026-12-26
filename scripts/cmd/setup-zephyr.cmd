@@ -78,7 +78,7 @@ if not defined BOOT_PY (
   )
 )
 if not defined BOOT_PY if defined NEED_INSTALL (
-  echo Host Python ^>= 3.12 not found — installing Python.Python.3.12 via winget
+  echo Host Python ^>= 3.12 not found - installing Python.Python.3.12 via winget
   winget install -e --id Python.Python.3.12 --scope user --accept-package-agreements --accept-source-agreements --disable-interactivity
   if exist "%LOCALAPPDATA%\Programs\Python\Python312\python.exe" (
     set "PATH=%LOCALAPPDATA%\Programs\Python\Python312;%LOCALAPPDATA%\Programs\Python\Launcher;%PATH%"

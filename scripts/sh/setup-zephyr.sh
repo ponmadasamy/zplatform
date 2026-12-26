@@ -25,7 +25,7 @@ refresh_windows_path() {
 		local d
 		for d in "${extra[@]}"; do
 			if [[ -d "${d}" ]]; then
-				PATH="${d}:${PATH}"
+				PATH="${PATH}:${d}"
 			fi
 		done
 		export PATH
@@ -40,7 +40,6 @@ python_ok() {
 }
 
 find_python() {
-	refresh_windows_path
 	local candidates=("python3.12" "python3.13" "python3.14" "python3" "python")
 	local c
 	if command -v py >/dev/null 2>&1 && python_ok py -3.12; then
@@ -55,7 +54,7 @@ find_python() {
 			*WindowsApps*) continue ;;
 			esac
 			if python_ok "${c}"; then
-				echo "${c}"
+				echo "${resolved}"
 				return 0
 			fi
 		fi
@@ -164,6 +163,8 @@ for a in "${ARGS[@]}"; do
 		need_install=1
 	fi
 done
+
+refresh_windows_path
 
 PY=""
 if PY="$(venv_python)"; then

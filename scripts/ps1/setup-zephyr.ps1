@@ -42,7 +42,7 @@ function Refresh-HostPath {
         }
     }
     $parts = @()
-    foreach ($chunk in @($machine, $user, ($extras -join ";"), $env:Path)) {
+    foreach ($chunk in @($env:Path, $machine, $user, ($extras -join ";"))) {
         if ($chunk) { $parts += ($chunk -split ";" | Where-Object { $_ }) }
     }
     $seen = @{}
@@ -98,7 +98,7 @@ function Install-HostPython {
     if (-not $winget) {
         Write-Error "Python >= 3.12 required and winget was not found. Install Python 3.12, then re-run setup-zephyr."
     }
-    Write-Host "Host Python >= 3.12 not found — installing Python.Python.3.12 via winget"
+    Write-Host "Host Python >= 3.12 not found - installing Python.Python.3.12 via winget"
     & winget install -e --id Python.Python.3.12 --scope user --accept-package-agreements --accept-source-agreements --disable-interactivity
     Refresh-HostPath
 }
@@ -140,12 +140,13 @@ Usage: .\scripts\ps1\setup-zephyr.ps1 [options]
 }
 
 $needInstall = $Ensure -or $Sync -or $EnsureProbes -or (-not ($Status -or $SyncManifest -or $CheckLatest -or $Update -or $EnsureProbes))
-$boot = Get-BootstrapPython -InstallIfMissing:$needInstall
 
 # Prefer a working venv interpreter when it already exists.
-$runner = $boot
 if (Test-VenvPython) {
     $runner = @{ Exe = $VenvPy; Args = @() }
+} else {
+    $boot = Get-BootstrapPython -InstallIfMissing:$needInstall
+    $runner = $boot
 }
 
 $pyArgs = @($EnvPy)

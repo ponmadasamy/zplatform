@@ -11,6 +11,7 @@ scoped PATH, and installs missing probe drivers when flash/debug asks.
 from __future__ import annotations
 
 import ctypes
+import hashlib
 import json
 import os
 import platform
@@ -47,6 +48,8 @@ EMUPACK_WIN_URL = (
     "exports/ti_emupack_setup_9.2.0.00002_win_64.exe"
 )
 EMUPACK_WIN_NAME = "ti_emupack_setup_9.2.0.00002_win_64.exe"
+EMUPACK_WIN_SHA256 = "7259a3d1a1a8647b0b74e49601b84ea99d42f0cc295384bb836f93df7ec99936"
+EMUPACK_WIN_SIZE = 69712488
 EMUPACK_PREFIX = Path(r"C:\ti\zplatform-emupack")
 
 CUBE_BIN_CANDIDATES = (
@@ -54,17 +57,21 @@ CUBE_BIN_CANDIDATES = (
     Path(r"C:\Program Files (x86)\STMicroelectronics\STM32Cube\STM32CubeProgrammer\bin"),
 )
 
-LINUX_UDEV_RULES = """\
-# ZPlatform debug probes
-SUBSYSTEM=="usb", ATTRS{idVendor}=="0451", ATTRS{idProduct}=="bef3", MODE="0666", TAG+="uaccess"
-SUBSYSTEM=="usb", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="3748", MODE="0666", TAG+="uaccess"
-SUBSYSTEM=="usb", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="374b", MODE="0666", TAG+="uaccess"
-SUBSYSTEM=="usb", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="374e", MODE="0666", TAG+="uaccess"
-SUBSYSTEM=="usb", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="374f", MODE="0666", TAG+="uaccess"
-SUBSYSTEM=="usb", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="3752", MODE="0666", TAG+="uaccess"
-SUBSYSTEM=="usb", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="3753", MODE="0666", TAG+="uaccess"
-SUBSYSTEM=="usb", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="3754", MODE="0666", TAG+="uaccess"
-"""
+def linux_udev_rules(probes: Iterable[str]) -> str:
+    wanted = {p for p in probes}
+    lines = ["# ZPlatform debug probes"]
+    if "xds110" in wanted:
+        lines.append(
+            'SUBSYSTEM=="usb", ATTRS{idVendor}=="0451", ATTRS{idProduct}=="bef3", '
+            'MODE="0660", GROUP="plugdev", TAG+="uaccess"'
+        )
+    if "stlink" in wanted:
+        for pid in sorted(STLINK_PIDS):
+            lines.append(
+                f'SUBSYSTEM=="usb", ATTRS{{idVendor}}=="0483", ATTRS{{idProduct}}=="{pid.lower()}", '
+                'MODE="0660", GROUP="plugdev", TAG+="uaccess"'
+            )
+    return "\n".join(lines) + "\n"
 
 
 def info(msg: str) -> None:
@@ -117,6 +124,23 @@ def probe_bin_dirs() -> list[str]:
     if cube:
         dirs.append(str(cube))
     return dirs
+
+
+def _jlink_bin() -> Optional[str]:
+    return shutil.which("JLinkExe") or shutil.which("JLink.exe") or shutil.which("JLink")
+
+
+def runner_available(runner: str, *, sdk_path: Optional[str] = None) -> bool:
+    name = (runner or "").strip().lower()
+    if name in ("", "default"):
+        return True
+    if name in ("openocd",):
+        return sdk_openocd_bin(sdk_path) is not None
+    if name in ("stm32cubeprogrammer", "cubeprogrammer"):
+        return cubeprogrammer_bin() is not None
+    if name in ("jlink", "jlinkexe"):
+        return _jlink_bin() is not None
+    return True
 
 
 def sdk_openocd_bin(sdk_path: Optional[str] = None) -> Optional[Path]:
@@ -223,7 +247,12 @@ def _windows_pnp_devices() -> list[UsbDevice]:
 
 
 def _linux_usb_devices() -> list[UsbDevice]:
-    proc = _run(["lsusb"], timeout=15)
+    if not shutil.which("lsusb"):
+        return []
+    try:
+        proc = _run(["lsusb"], timeout=15)
+    except FileNotFoundError:
+        return []
     devices: list[UsbDevice] = []
     for line in (proc.stdout or "").splitlines():
         lower = line.lower()
@@ -258,15 +287,20 @@ def _match_xds110(devices: Iterable[UsbDevice]) -> list[UsbDevice]:
     return out
 
 
+def _stlink_pid(dev: UsbDevice) -> Optional[str]:
+    ident = dev.instance_id.upper()
+    for pid in STLINK_PIDS:
+        if f"PID_{pid}" in ident or f"0483:{pid}" in ident:
+            return pid
+    return None
+
+
 def _match_stlink(devices: Iterable[UsbDevice]) -> list[UsbDevice]:
     out = []
     for dev in devices:
-        ident = dev.instance_id.upper().replace(":", "")
-        if "VID_0483" in ident or ident.startswith("BUS") and "0483" in ident:
-            if any(pid in ident for pid in STLINK_PIDS) or "STLINK" in dev.name.upper() or "ST-LINK" in dev.name.upper() or "STLINK" in ident:
-                out.append(dev)
-            elif "0483" in ident and "VID_0483" in ident:
-                out.append(dev)
+        name = dev.name.upper()
+        if _stlink_pid(dev) or "ST-LINK" in name or "STLINK" in name:
+            out.append(dev)
     return out
 
 
@@ -320,11 +354,16 @@ def find_stlink_infs() -> list[Path]:
     return found
 
 
-def _linux_udev_ready(probe: str) -> tuple[bool, str]:
+def _linux_udev_ready(probe: str, pid: Optional[str] = None) -> tuple[bool, str]:
     rules_dir = Path("/etc/udev/rules.d")
-    bundled = Path("/lib/udev/rules.d")
-    needles = ("0451", "bef3") if probe == "xds110" else ("0483", "374")
-    for folder in (rules_dir, bundled, Path("/usr/lib/udev/rules.d")):
+    if probe == "xds110":
+        needles = ["0451", "bef3"]
+    else:
+        needles = ["0483", (pid or "").lower()] if pid else ["0483"]
+        if not pid:
+            # Require every recognized ST-LINK PID when no device is attached.
+            needles = ["0483", *[p.lower() for p in sorted(STLINK_PIDS)]]
+    for folder in (rules_dir, Path("/lib/udev/rules.d"), Path("/usr/lib/udev/rules.d")):
         if not folder.is_dir():
             continue
         for rule in folder.glob("*.rules"):
@@ -332,9 +371,10 @@ def _linux_udev_ready(probe: str) -> tuple[bool, str]:
                 text = rule.read_text(encoding="utf-8", errors="ignore").lower()
             except OSError:
                 continue
-            if all(n in text for n in needles[:1]) and needles[1] in text:
+            if all(n in text for n in needles if n):
                 return True, f"udev rules in {rule}"
-    return False, "udev rules missing"
+    missing = pid.lower() if pid else probe
+    return False, f"udev rules missing for {missing}"
 
 
 def inspect_board(board: str, *, sdk_path: Optional[str] = None) -> ProbeReport:
@@ -369,6 +409,8 @@ def inspect_board(board: str, *, sdk_path: Optional[str] = None) -> ProbeReport:
             pack = bool(find_xds110_infs())
         elif platform.system() == "Linux":
             udev_ok, udev_detail = _linux_udev_ready("xds110")
+            if not shutil.which("lsusb"):
+                udev_detail = (udev_detail + "; lsusb not found").strip("; ")
             driver_ok = udev_ok
             pack = udev_ok
         else:
@@ -416,13 +458,16 @@ def inspect_board(board: str, *, sdk_path: Optional[str] = None) -> ProbeReport:
         driver_ok = (not connected) or all(d.ok for d in (debug_devs or matched))
         pack = bool(find_stlink_infs()) or cube is not None
     elif platform.system() == "Linux":
-        driver_ok, udev_detail = _linux_udev_ready("stlink")
+        detected_pid = next((_stlink_pid(d) for d in matched if _stlink_pid(d)), None)
+        driver_ok, udev_detail = _linux_udev_ready("stlink", detected_pid)
+        if not shutil.which("lsusb"):
+            udev_detail = (udev_detail + "; lsusb not found").strip("; ")
         pack = driver_ok
     else:
         driver_ok = True
         pack = True
         udev_detail = ""
-    runner_ok = cube is not None or openocd is not None
+    runner_ok = cube is not None or openocd is not None or _jlink_bin() is not None
     bits = ["ST-LINK connected" if connected else "ST-LINK not connected"]
     if os.name == "nt" and connected and not driver_ok:
         bits.append("ST-LINK driver not healthy")
@@ -434,8 +479,10 @@ def inspect_board(board: str, *, sdk_path: Optional[str] = None) -> ProbeReport:
         bits.append(f"CubeProgrammer {cube}")
     elif openocd:
         bits.append("OpenOCD found (CubeProgrammer not on PATH)")
+    elif _jlink_bin():
+        bits.append("J-Link found")
     else:
-        bits.append("no CubeProgrammer/OpenOCD")
+        bits.append("no CubeProgrammer/OpenOCD/J-Link")
     return ProbeReport(
         board=board,
         probe=probe,
@@ -470,15 +517,40 @@ def print_probe_status(*, sdk_path: Optional[str] = None) -> None:
     print()
 
 
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _emupack_cache_ok(path: Path) -> bool:
+    return (
+        path.is_file()
+        and path.stat().st_size == EMUPACK_WIN_SIZE
+        and _sha256(path) == EMUPACK_WIN_SHA256
+    )
+
+
 def _download(url: str, dest: Path) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_suffix(dest.suffix + ".partial")
+    if tmp.exists():
+        tmp.unlink()
     info(f"Downloading {url}")
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 ZPlatform-host-probes"})
-    with urllib.request.urlopen(req, timeout=120) as resp, dest.open("wb") as out:
-        shutil.copyfileobj(resp, out)
-    if dest.stat().st_size < 1_000_000:
+    try:
+        with urllib.request.urlopen(req, timeout=120) as resp, tmp.open("wb") as out:
+            shutil.copyfileobj(resp, out)
+        if tmp.stat().st_size != EMUPACK_WIN_SIZE or _sha256(tmp) != EMUPACK_WIN_SHA256:
+            tmp.unlink(missing_ok=True)
+            die(f"downloaded EMUPack failed integrity check: {url}")
+        tmp.replace(dest)
+    except Exception:
+        tmp.unlink(missing_ok=True)
         dest.unlink(missing_ok=True)
-        die(f"download too small: {url}")
+        raise
 
 
 def _pnputil_add(infs: Iterable[Path]) -> None:
@@ -498,8 +570,11 @@ def _pnputil_add(infs: Iterable[Path]) -> None:
 
 def _install_emupack_windows() -> None:
     installer = cache_dir() / EMUPACK_WIN_NAME
-    if not installer.is_file() or installer.stat().st_size < 1_000_000:
+    if not _emupack_cache_ok(installer):
+        installer.unlink(missing_ok=True)
         _download(EMUPACK_WIN_URL, installer)
+    if not _emupack_cache_ok(installer):
+        die("EMUPack installer failed integrity check before elevation")
     EMUPACK_PREFIX.mkdir(parents=True, exist_ok=True)
     cmd = [
         str(installer),
@@ -518,32 +593,48 @@ def _install_emupack_windows() -> None:
     _pnputil_add(infs)
 
 
-def _install_linux_udev() -> None:
+def _run_checked(cmd: list[str], *, input_text: Optional[str] = None) -> None:
+    proc = subprocess.run(
+        cmd,
+        check=False,
+        text=True,
+        input=input_text,
+        capture_output=True,
+    )
+    if proc.returncode != 0:
+        detail = ((proc.stdout or "") + (proc.stderr or "")).strip()
+        die(f"{' '.join(cmd)} failed ({proc.returncode}){': ' + detail if detail else ''}")
+
+
+def _install_linux_udev(probes: Iterable[str]) -> None:
     dest = Path("/etc/udev/rules.d/60-zplatform-probes.rules")
+    existing = ""
     if dest.is_file():
         try:
-            if dest.read_text(encoding="utf-8") == LINUX_UDEV_RULES:
-                return
+            existing = dest.read_text(encoding="utf-8")
         except OSError:
-            pass
-    if os.geteuid() != 0:  # type: ignore[attr-defined]
-        sudo = shutil.which("sudo")
-        if not sudo:
-            die("Linux probe udev rules need root. Re-run with sudo.")
-        tmp = cache_dir() / "60-zplatform-probes.rules"
-        tmp.write_text(LINUX_UDEV_RULES, encoding="utf-8")
-        proc = subprocess.run(
-            [sudo, "cp", str(tmp), str(dest)],
-            check=False,
-        )
-        if proc.returncode != 0:
-            die("Could not install udev rules (sudo failed). Re-run setup-zephyr --ensure-probes with sudo.")
-        subprocess.run([sudo, "udevadm", "control", "--reload-rules"], check=False)
-        subprocess.run([sudo, "udevadm", "trigger"], check=False)
-        return
-    dest.write_text(LINUX_UDEV_RULES, encoding="utf-8")
-    subprocess.run(["udevadm", "control", "--reload-rules"], check=False)
-    subprocess.run(["udevadm", "trigger"], check=False)
+            existing = ""
+    wanted = set(probes)
+    if "0451" in existing and "bef3" in existing:
+        wanted.add("xds110")
+    if "0483" in existing:
+        wanted.add("stlink")
+    rules = linux_udev_rules(wanted)
+    privileged = os.geteuid() == 0  # type: ignore[attr-defined]
+    prefix = [] if privileged else ["sudo"]
+    if not privileged and not shutil.which("sudo"):
+        die("Linux probe udev rules need root. Re-run with sudo.")
+    if existing != rules:
+        # Write the intended policy from this process, not from a user cache file.
+        _run_checked([*prefix, "tee", str(dest)], input_text=rules)
+        try:
+            written = dest.read_text(encoding="utf-8")
+        except OSError:
+            written = ""
+        if written != rules:
+            die("Installed udev rules do not match the intended ZPlatform policy")
+    _run_checked([*prefix, "udevadm", "control", "--reload-rules"])
+    _run_checked([*prefix, "udevadm", "trigger"])
 
 
 def _bind_existing_windows_drivers(probe: str) -> None:
@@ -557,15 +648,19 @@ def ensure_admin_or_relaunch(argv: list[str]) -> None:
     if os.name != "nt" or windows_is_admin():
         return
     script = Path(__file__).resolve().parent / "zplatform_env.py"
-    arg_list = ",".join("'" + a.replace("'", "''") + "'" for a in [str(script), *argv])
+
+    def win_quote(value: str) -> str:
+        return '"' + value.replace('"', '\\"') + '"'
+
+    arg_list = ",".join(win_quote(a) for a in [str(script), *argv])
     ps = (
-        "$p = Start-Process -FilePath '{py}' -ArgumentList {args} "
-        "-Verb RunAs -Wait -PassThru -WorkingDirectory '{cwd}'; "
+        "$p = Start-Process -FilePath {py} -ArgumentList {args} "
+        "-Verb RunAs -Wait -PassThru -WorkingDirectory {cwd}; "
         "if ($null -eq $p) {{ exit 1223 }}; exit $p.ExitCode"
     ).format(
-        py=str(sys.executable).replace("'", "''"),
+        py=win_quote(str(sys.executable)),
         args=arg_list,
-        cwd=str(Path.cwd()).replace("'", "''"),
+        cwd=win_quote(str(Path.cwd())),
     )
     info("Probe driver install needs Administrator — requesting elevation")
     proc = subprocess.run(
@@ -624,15 +719,21 @@ def ensure_probes(
             (r.probe in ("xds110", "stlink") and not r.driver_ok) for r in reports
         )
         if need_udev:
+            if not shutil.which("lsusb"):
+                info("Installing usbutils for probe discovery")
+                if os.geteuid() == 0:  # type: ignore[attr-defined]
+                    _run_checked(["apt-get", "install", "-y", "--no-install-recommends", "usbutils"])
+                elif shutil.which("sudo"):
+                    _run_checked(["sudo", "apt-get", "install", "-y", "--no-install-recommends", "usbutils"])
             info("Installing Linux udev rules for ZPlatform probes")
-            _install_linux_udev()
+            _install_linux_udev(r.probe for r in reports)
 
     refreshed = [inspect_board(board, sdk_path=sdk_path) for board in wanted]
     for report in refreshed:
         if not report.runner_ok:
             die(
                 f"{report.board}: no flash runner found "
-                f"({'OpenOCD' if report.probe == 'xds110' else 'CubeProgrammer or OpenOCD'})"
+                f"({'OpenOCD' if report.probe == 'xds110' else 'CubeProgrammer, OpenOCD, or J-Link'})"
             )
         if report.connected and not report.driver_ok:
             die(
@@ -646,10 +747,19 @@ def ensure_probes(
     return refreshed
 
 
-def require_board_flash_tools(board: str, *, sdk_path: Optional[str] = None) -> None:
+def require_board_flash_tools(
+    board: str,
+    *,
+    sdk_path: Optional[str] = None,
+    runner: str = "",
+) -> None:
     reports = ensure_probes(boards=[board], sdk_path=sdk_path, install=True)
     report = reports[0]
-    if not report.runner_ok:
+    selected = (runner or "").strip()
+    if selected:
+        if not runner_available(selected, sdk_path=sdk_path):
+            die(f"{board}: requested runner '{selected}' is not available")
+    elif not report.runner_ok:
         die(f"{board}: flash/debug runner missing")
     if report.connected and not report.driver_ok:
         die(f"{board}: probe driver not ready ({report.detail})")

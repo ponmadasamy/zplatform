@@ -83,7 +83,11 @@ if [[ -n "${KIND}" ]]; then
 	APP_DISP="${APP_NAME}"
 else
 	zplatform_read_last_build
-	BOARD="${BOARD:-${board}}"
+	if [[ -n "${BOARD}" && "${BOARD}" != "${board}" ]]; then
+		echo "error: saved build targets ${board}; select a ${BOARD} build with demo|sample" >&2
+		exit 1
+	fi
+	BOARD="${board}"
 	if [[ -n "${CONFIG}" && "${CONFIG}" != "${configuration}" ]]; then
 		zplatform_resolve_build_dir "${BOARD}" "${kind}" "${application}" "${CONFIG}"
 		APP_DISP="${application}"
@@ -98,7 +102,11 @@ else
 	fi
 fi
 
-"${ROOT_PY}" "${ROOT}/scripts/env/zplatform_env.py" --require-flash-tools --board "${BOARD}"
+PROBE_ARGS=(--require-flash-tools --board "${BOARD}")
+if [[ -n "${RUNNER}" ]]; then
+	PROBE_ARGS+=(--runner "${RUNNER}")
+fi
+"${ROOT_PY}" "${ROOT}/scripts/env/zplatform_env.py" "${PROBE_ARGS[@]}"
 
 echo "Flashing board=${BOARD} app=${APP_DISP} config=${CFG} dir=${BUILD_DIR}"
 

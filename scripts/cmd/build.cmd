@@ -24,7 +24,8 @@ if /i "%KIND%"=="sample" (
     echo ERROR: sample requires a name 1>&2
     exit /b 1
   )
-  if /i "%~1:~0,2%"=="--" (
+  set "SAMPLE_ARG=%~1"
+  if /i "%SAMPLE_ARG:~0,2%"=="--" (
     echo ERROR: sample requires a name 1>&2
     exit /b 1
   )

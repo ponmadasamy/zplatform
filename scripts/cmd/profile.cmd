@@ -18,7 +18,8 @@ set "BOARD=%ZPLATFORM_DEFAULT_BOARD%"
 if /i "%~1"=="--help" goto usage
 if /i "%~1"=="-h" goto usage
 
-if not "%~1"=="" if /i not "%~1:~0,2%"=="--" (
+set "FIRST=%~1"
+if not "%FIRST%"=="" if /i not "%FIRST:~0,2%"=="--" (
   set "KIND=%~1"
   shift
   if /i "!KIND!"=="sample" (

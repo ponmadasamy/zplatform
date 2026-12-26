@@ -117,11 +117,14 @@ def refresh_windows_path() -> None:
             parts.append(str(extra))
 
     current = os.environ.get("PATH", "")
-    parts.extend(p for p in current.split(os.pathsep) if p)
+    # Keep the process PATH first so an already-selected tool is not replaced
+    # by an older registry or fallback directory.
+    ordered_src = [p for p in current.split(os.pathsep) if p]
+    ordered_src.extend(parts)
 
     seen: set[str] = set()
     ordered: list[str] = []
-    for part in parts:
+    for part in ordered_src:
         key = part.rstrip("\\/").lower()
         if key in seen:
             continue
@@ -291,7 +294,7 @@ def tool_present(name: str) -> bool:
         "ninja": ("ninja", "ninja.exe"),
         "dtc": ("dtc", "dtc.exe"),
         "gperf": ("gperf", "gperf.exe"),
-        "7z": ("7z", "7z.exe", "7za"),
+        "7z": ("7z", "7z.exe"),
         "cmake": ("cmake", "cmake.exe"),
         "git": ("git", "git.exe"),
     }

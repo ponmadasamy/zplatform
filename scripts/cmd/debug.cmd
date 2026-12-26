@@ -22,7 +22,8 @@ set "BATCH="
 if /i "%~1"=="--help" goto usage
 if /i "%~1"=="-h" goto usage
 
-if not "%~1"=="" if /i not "%~1:~0,2%"=="--" (
+set "FIRST=%~1"
+if not "%FIRST%"=="" if /i not "%FIRST:~0,2%"=="--" (
   set "KIND=%~1"
   shift
   if /i "!KIND!"=="sample" (
@@ -43,7 +44,7 @@ if /i "%~1"=="--runner" set "RUNNER=%~2" & shift & shift & goto parse
 if /i "%~1"=="--batch" set "BATCH=1" & shift & goto parse
 if /i "%~1"=="--help" goto usage
 echo ERROR: unknown option %~1 1>&2
-goto usage
+exit /b 1
 
 :after_parse
 set "PS=%ZPLATFORM_ROOT%\scripts\ps1\debug.ps1"

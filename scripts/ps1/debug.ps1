@@ -152,6 +152,9 @@ if ($Kind) {
         $buildDir = $resolved.BuildDir
         $Board = $resolved.Board
     } else {
+        if ($Board -and $Board -ne $meta.board) {
+            throw "saved build targets $($meta.board); select a $Board build with demo|sample"
+        }
         $Board = $meta.board
         $buildDir = $meta.build_dir
         if (-not (Test-Path (Join-Path $buildDir "zephyr"))) {
@@ -160,7 +163,9 @@ if ($Kind) {
     }
 }
 
-& (Get-ZPlatformVenvPython) $script:ZPlatformEnvPy --require-flash-tools --board $Board
+$probeArgs = @("--require-flash-tools", "--board", $Board)
+if ($Runner) { $probeArgs += @("--runner", $Runner) }
+& (Get-ZPlatformVenvPython) $script:ZPlatformEnvPy @probeArgs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $elf = Join-Path $buildDir "zephyr\zephyr.elf"

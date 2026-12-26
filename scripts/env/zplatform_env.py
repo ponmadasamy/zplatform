@@ -816,6 +816,8 @@ def check_named_tool(name: str, *, required: bool = True) -> ToolStatus:
         out = run(args, capture=True, check=False)
         text = (out.stdout or out.stderr or "").strip().splitlines()
         detail = text[0] if text else path
+        if out.returncode != 0:
+            return ToolStatus(name, required, False, detail or f"{name} --version failed", path)
         return ToolStatus(name, required, True, detail, path)
     except OSError:
         return ToolStatus(name, required, False, "failed", path)
@@ -1588,6 +1590,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--config-name", default="default")
     parser.add_argument("--banner", action="store_true")
     parser.add_argument("--require-flash-tools", action="store_true")
+    parser.add_argument("--runner", default="", help="flash/debug runner to validate")
     parser.add_argument(
         "--ensure-probes",
         action="store_true",
@@ -1724,7 +1727,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             wanted = [board]
             if needs_windows_driver_install(wanted):
                 ensure_admin_or_relaunch(argv if argv is not None else sys.argv[1:])
-            require_board_flash_tools(board, sdk_path=report.sdk.path)
+            require_board_flash_tools(board, sdk_path=report.sdk.path, runner=args.runner)
         return 0 if report.ready else 1
 
     parser.print_help()
