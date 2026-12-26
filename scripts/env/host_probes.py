@@ -366,7 +366,22 @@ def _udev_rule_grants(text: str, vendor: str, pid: str) -> bool:
         compact = "".join(line.split())
         if vendor_token not in compact or pid_token not in compact:
             continue
-        if "mode=" in compact or "uaccess" in compact or "group=" in compact:
+        if "uaccess" in compact:
+            return True
+        mode = None
+        if 'mode="' in compact:
+            mode = compact.split('mode="', 1)[1].split('"', 1)[0]
+        elif "mode=" in compact:
+            mode = compact.split("mode=", 1)[1][:4]
+        if mode:
+            digits = "".join(ch for ch in mode if ch in "01234567")
+            if len(digits) >= 3:
+                group = digits[-2]
+                other = digits[-1]
+                if group in "4567" or other in "4567":
+                    return True
+            continue
+        if 'group="plugdev"' in compact or "group=plugdev" in compact:
             return True
     return False
 
