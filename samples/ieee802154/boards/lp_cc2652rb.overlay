@@ -1,0 +1,18 @@
+/*
+ * Copyright (c) 2026 ZPlatform contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	chosen {
+		zephyr,ieee802154 = &ieee802154;
+	};
+};
+
+&radio {
+	status = "okay";
+};
+
+&ieee802154 {
+	status = "okay";
+};

@@ -23,7 +23,7 @@ Usage:
 
 Kinds:
   demo              Per-board app: demo/<Board>/  (e.g. demo/stm3210e_eval)
-  sample <name>     Shared sample: samples/<name>/  (board_bringup|gpio|sensor|spi_flash|adc|pwm|lcd|ext_sram|microsd|lvgl|rtc|dac|can|usb_cdc|ieee802154_peer)
+  sample <name>     Shared sample: samples/<name>/  (board_bringup|gpio|sensor|spi_flash|adc|pwm|lcd|ext_sram|microsd|lvgl|rtc|dac|can|usb_cdc|ieee802154|ieee802154_peer)
 
 Options:
   -Board BOARD      Target board (default: stm3210e_eval)

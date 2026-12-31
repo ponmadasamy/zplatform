@@ -89,6 +89,96 @@ function Get-RunnerTools {
     }
 }
 
+function Get-JLinkDebugTools {
+    param([string]$BuildDir)
+    $yaml = Join-Path $BuildDir "zephyr\runners.yaml"
+    if (-not (Test-Path $yaml)) {
+        throw "runners.yaml missing at $yaml - build the app first"
+    }
+    $text = Get-Content $yaml -Raw
+    $gdb = [regex]::Match($text, '(?m)^\s*gdb:\s*(.+?)\s*$').Groups[1].Value.Trim()
+    if (-not $gdb -or -not (Test-Path $gdb)) { throw "gdb path not found in runners.yaml: $gdb" }
+
+    $block = [regex]::Match($text, '(?ms)^  jlink:\s*\r?\n((?:    .*(?:\r?\n|$))*)').Groups[1].Value
+    $device = [regex]::Match($block, '--device=([^\s"]+)').Groups[1].Value.Trim()
+    $speed = [regex]::Match($block, '--speed=([^\s"]+)').Groups[1].Value.Trim()
+    if (-not $device) { throw "runners.yaml missing jlink --device" }
+    if (-not $speed) { $speed = "auto" }
+
+    $server = $null
+    foreach ($name in @("JLinkGDBServerCL.exe", "JLinkGDBServer.exe", "JLinkGDBServerCL", "JLinkGDBServer")) {
+        $cmd = Get-Command $name -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($cmd -and $cmd.Source) { $server = $cmd.Source; break }
+    }
+    if (-not $server -and $env:OS -eq "Windows_NT") {
+        $roots = @()
+        if ($env:ProgramFiles) { $roots += (Join-Path $env:ProgramFiles "SEGGER") }
+        if (${env:ProgramFiles(x86)}) { $roots += (Join-Path ${env:ProgramFiles(x86)} "SEGGER") }
+        foreach ($root in $roots) {
+            foreach ($pattern in @(
+                    (Join-Path $root "JLink\JLinkGDBServerCL.exe"),
+                    (Join-Path $root "JLink\JLinkGDBServer.exe"),
+                    (Join-Path $root "JLink_V*\JLinkGDBServerCL.exe"),
+                    (Join-Path $root "JLink_V*\JLinkGDBServer.exe"),
+                    (Join-Path $root "JLink\JLink_V*\JLinkGDBServerCL.exe"),
+                    (Join-Path $root "JLink\JLink_V*\JLinkGDBServer.exe"))) {
+                $match = Get-ChildItem -Path $pattern -File -ErrorAction SilentlyContinue | Select-Object -First 1
+                if ($match) { $server = $match.FullName; break }
+            }
+            if ($server) { break }
+        }
+    }
+    if (-not $server) { throw "J-Link GDB server not found - install SEGGER J-Link or add it to PATH" }
+
+    return [pscustomobject]@{
+        Gdb       = $gdb
+        GdbServer = $server
+        Device    = $device
+        Speed     = $speed
+        Elf       = (Join-Path $BuildDir "zephyr\zephyr.elf")
+    }
+}
+
+function Start-JLinkDebugServer {
+    param($Tools, [int]$Port = 2331)
+    Get-Process -Name "JLinkGDBServer*" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 300
+
+    function Escape-WinArg([string]$s) {
+        if ($s -notmatch '[ \t"]') { return $s }
+        return '"' + ($s -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"'
+    }
+
+    $tokens = [System.Collections.Generic.List[string]]::new()
+    foreach ($t in @("-select", "usb", "-port", "$Port", "-if", "swd", "-speed", $Tools.Speed,
+            "-device", $Tools.Device, "-silent", "-endian", "little")) {
+        $tokens.Add($t)
+    }
+    if ((Split-Path $Tools.GdbServer -Leaf) -notmatch 'CL(\.exe)?$') {
+        $tokens.Add("-nogui")
+    }
+    $argLine = ($tokens | ForEach-Object { Escape-WinArg $_ }) -join " "
+
+    $errLog = Join-Path $env:TEMP "zplatform-jlink-debug.err.log"
+    $outLog = Join-Path $env:TEMP "zplatform-jlink-debug.out.log"
+    Remove-Item $errLog, $outLog -ErrorAction SilentlyContinue
+
+    $proc = Start-Process -FilePath $Tools.GdbServer -ArgumentList $argLine -PassThru `
+        -RedirectStandardError $errLog -RedirectStandardOutput $outLog -WindowStyle Hidden
+
+    if (-not (Wait-TcpPort -Port $Port -TimeoutSec 25)) {
+        if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+        $tail = @()
+        if (Test-Path $errLog) { $tail += Get-Content $errLog -Raw }
+        if (Test-Path $outLog) { $tail += Get-Content $outLog -Raw }
+        if (-not $tail) { $tail = @("(no log)") }
+        throw "J-Link GDB server did not open port $Port.`n$($tail -join "`n")"
+    }
+
+    Write-Host "J-Link GDB server ready on port $Port"
+    return $proc
+}
+
 function Start-OpenOcdDebugServer {
     param($Tools)
     Get-Process -Name openocd -ErrorAction SilentlyContinue | Stop-Process -Force
@@ -175,10 +265,51 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $elf = Join-Path $buildDir "zephyr\zephyr.elf"
 if (-not (Test-Path $elf)) { throw "ELF missing: $elf - build first" }
 
+# J-Link batch mode starts its GDB server directly so the diagnostic
+# commands match the OpenOCD -Batch path.
+if ($Runner -and $Runner -in @("jlink", "jlinkexe") -and $Batch) {
+    $jlinkTools = Get-JLinkDebugTools -BuildDir $buildDir
+    Write-Host "Debugging $elf (J-Link -Batch)"
+    Write-Host "J-Link device: $($jlinkTools.Device) speed: $($jlinkTools.Speed)"
+    $jlinkProc = $null
+    try {
+        $jlinkProc = Start-JLinkDebugServer -Tools $jlinkTools -Port 2331
+        $gdbArgs = @(
+            "-q",
+            "-ex", "set confirm off",
+            "-ex", "set pagination off",
+            "-ex", "target extended-remote 127.0.0.1:2331",
+            "-ex", "monitor halt",
+            "-ex", "monitor reset",
+            "-ex", "monitor halt",
+            "-batch",
+            "-ex", "echo === DEBUG ATTACH OK ===",
+            "-ex", "info registers pc",
+            "-ex", "bt 4",
+            "-ex", "monitor go",
+            "-ex", "disconnect",
+            "-ex", "quit"
+        )
+        $gdbArgs += $jlinkTools.Elf
+
+        & $jlinkTools.Gdb @gdbArgs
+        if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) {
+            throw "gdb exited with $LASTEXITCODE"
+        }
+    } finally {
+        if ($jlinkProc -and -not $jlinkProc.HasExited) {
+            Stop-Process -Id $jlinkProc.Id -Force -ErrorAction SilentlyContinue
+        }
+        Get-Process -Name "JLinkGDBServer*" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    }
+    exit 0
+}
+
 # Non-openocd runners still go through west.
 if ($Runner -and $Runner -ne "openocd") {
     Write-Host "Debugging $elf (west -r $Runner)"
     $argsList = @("-d", $buildDir, "-r", $Runner)
+    if ($Batch) { $argsList += @("--", "--batch") }
     Invoke-ZPlatformWest debug @argsList
     exit 0
 }

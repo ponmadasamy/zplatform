@@ -33,7 +33,7 @@ BOARD_PROBES = {
 }
 
 JLINK_VID = "1366"
-JLINK_PIDS = {"0105", "1061"}
+JLINK_PIDS = {"0105", "1015", "1061"}
 
 STLINK_PIDS = {
     "3744",
@@ -146,11 +146,16 @@ def jlink_bin() -> Optional[str]:
 
     if os.name == "nt":
         roots = [
-            Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "SEGGER" / "JLink",
-            Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "SEGGER" / "JLink",
+            Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "SEGGER",
+            Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "SEGGER",
         ]
         for root in roots:
-            for candidate in (root / "JLink.exe", *root.glob("JLink_V*/JLink.exe")):
+            candidates = [
+                root / "JLink" / "JLink.exe",
+                *root.glob("JLink_V*/JLink.exe"),
+                *root.glob("JLink/JLink_V*/JLink.exe"),
+            ]
+            for candidate in candidates:
                 if candidate.is_file():
                     return str(candidate)
     return None

@@ -11,3 +11,4 @@ tests:
       regex:
         - "IEEE 802.15.4 peer transmitter"
         - "PAN=0x2a2a channel=15 dst=0xc252"
+        - "\\[PASS\\] TX seq="
