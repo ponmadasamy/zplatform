@@ -69,9 +69,12 @@ int main(void)
 
 	while (1) {
 #if DT_NODE_EXISTS(DT_ALIAS(led0))
-		if (led_ok) {
-			bool pressed = button_ok && gpio_pin_get_dt(&button) != 0;
+		bool pressed = false;
 
+		if (led_ok) {
+#if DT_NODE_EXISTS(DT_ALIAS(sw0))
+			pressed = button_ok && gpio_pin_get_dt(&button) != 0;
+#endif
 			if (pressed) {
 				gpio_pin_set_dt(&led, 1);
 			} else {

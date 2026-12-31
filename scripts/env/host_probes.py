@@ -134,7 +134,7 @@ def probe_bin_dirs() -> list[str]:
     if cube:
         dirs.append(str(cube))
     jlink = jlink_bin()
-    if jlink:
+    if jlink and shutil.which(Path(jlink).name) is None:
         dirs.append(str(Path(jlink).parent))
     return dirs
 
@@ -353,6 +353,14 @@ def _match_jlink(devices: Iterable[UsbDevice]) -> list[UsbDevice]:
     return out
 
 
+def _jlink_pid(dev: UsbDevice) -> Optional[str]:
+    ident = dev.instance_id.upper()
+    for pid in JLINK_PIDS:
+        if f"VID_{JLINK_VID}&PID_{pid}" in ident or f"{JLINK_VID}:{pid}" in ident:
+            return pid
+    return None
+
+
 def _xds110_debug_ifaces(devices: list[UsbDevice]) -> list[UsbDevice]:
     debug = []
     for dev in devices:
@@ -457,6 +465,8 @@ def _linux_udev_ready(probe: str, pid: Optional[str] = None) -> tuple[bool, str]
         return False, "udev rules installed but activation is pending"
     if probe == "xds110":
         wanted = [("0451", "bef3")]
+    elif probe == "jlink" and pid:
+        wanted = [(JLINK_VID.lower(), pid.lower())]
     elif probe == "jlink":
         wanted = [(JLINK_VID.lower(), p.lower()) for p in sorted(JLINK_PIDS)]
     elif pid:
@@ -514,7 +524,12 @@ def inspect_board(board: str, *, sdk_path: Optional[str] = None) -> ProbeReport:
             driver_ok = all(d.ok for d in matched) if connected else True
             pack = True
         elif platform.system() == "Linux":
-            udev_ok, udev_detail = _linux_udev_ready("jlink") if connected else (True, "J-Link not connected")
+            detected_pid = next((_jlink_pid(d) for d in matched if _jlink_pid(d)), None)
+            udev_ok, udev_detail = (
+                _linux_udev_ready("jlink", detected_pid)
+                if connected
+                else (True, "J-Link not connected")
+            )
             if not shutil.which("lsusb"):
                 udev_detail = (udev_detail + "; lsusb not found").strip("; ")
             driver_ok = udev_ok
@@ -781,9 +796,9 @@ def _install_linux_udev(probes: Iterable[str]) -> None:
             existing = dest.read_text(encoding="utf-8")
         except OSError:
             existing = ""
-    # The rules file is machine-wide. Always publish both supported probe
-    # families so overlapping board-scoped updates cannot drop the other grant.
-    wanted = {"xds110", "stlink"}
+    # The rules file is machine-wide. Always publish all supported probe
+    # families so overlapping board-scoped updates cannot drop another grant.
+    wanted = {"xds110", "stlink", "jlink"}
     wanted.update(probes)
     rules = linux_udev_rules(wanted)
     privileged = os.geteuid() == 0  # type: ignore[attr-defined]

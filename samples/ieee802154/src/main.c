@@ -111,6 +111,7 @@ int main(void)
 {
 	struct ieee802154_filter filter;
 	enum ieee802154_hw_caps caps;
+	bool tx_passed = false;
 	int ret;
 
 	printk("IEEE 802.15.4 sample\n");
@@ -154,6 +155,8 @@ int main(void)
 	}
 
 	if (caps & IEEE802154_HW_ENERGY_SCAN) {
+		bool ed_ok;
+
 		ret = radio_api->ed_scan(radio_dev, ED_SCAN_MS, ed_scan_done);
 		if (ret < 0) {
 			printk("[FAIL] ED scan start (%d)\n", ret);
@@ -163,26 +166,39 @@ int main(void)
 			printk("[FAIL] ED scan timeout\n");
 			return 0;
 		}
-		printk("ED scan ch%u max RSSI=%d dBm\n", RADIO_CHANNEL, ed_rssi);
+		ed_ok = ed_rssi != IEEE802154_MAC_RSSI_DBM_UNDEFINED;
+		if (ed_ok) {
+			printk("ED scan ch%u max RSSI=%d dBm\n", RADIO_CHANNEL, ed_rssi);
+		} else {
+			printk("[FAIL] ED scan returned undefined RSSI\n");
+		}
 		ret = resume_rx(RADIO_CHANNEL);
 		if (ret < 0) {
 			printk("[FAIL] resume RX (%d)\n", ret);
+			return 0;
+		}
+		if (!ed_ok) {
 			return 0;
 		}
 	}
 
 	ret = transmit_probe();
 	if (ret < 0) {
-		printk("[FAIL] TX (%d)\n", ret);
-		return 0;
+		printk("TX failed (%d); retrying\n", ret);
+	} else {
+		tx_passed = true;
+		printk("[PASS] radio ch%u ED=%d TX ok\n", RADIO_CHANNEL, ed_rssi);
 	}
-	printk("[PASS] radio ch%u ED=%d TX ok\n", RADIO_CHANNEL, ed_rssi);
 
 	while (1) {
 		k_sleep(K_SECONDS(2));
 		ret = transmit_probe();
 		if (ret < 0) {
 			printk("TX retry failed (%d)\n", ret);
+		} else if (!tx_passed) {
+			tx_passed = true;
+			printk("[PASS] radio ch%u ED=%d TX ok\n",
+			       RADIO_CHANNEL, ed_rssi);
 		}
 		printk("rx_count=%u\n", rx_count);
 	}
