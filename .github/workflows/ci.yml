@@ -43,6 +43,7 @@ jobs:
           ./scripts/sh/build.sh sample board_bringup --board lp_cc2652rb
           ./scripts/sh/build.sh demo --board lp_cc2652rb
           ./scripts/sh/build.sh sample ieee802154 --board lp_cc2652rb
+          ./scripts/sh/build.sh sample spi_flash --board lp_cc2652rb
 
       - name: Twister smoke (STM3210E-EVAL)
         run: ./scripts/sh/test.sh platform/smoke --board stm3210e_eval

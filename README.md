@@ -87,6 +87,7 @@ Keys: [`keys/README.md`](keys/README.md).
 .\scripts\ps1\build.ps1 sample board_bringup -Board lp_cc2652rb
 .\scripts\ps1\build.ps1 demo -Board lp_cc2652rb
 .\scripts\ps1\build.ps1 sample ieee802154 -Board lp_cc2652rb
+.\scripts\ps1\build.ps1 sample spi_flash -Board lp_cc2652rb
 ```
 
 Board notes, CCFG (BAW / LF RCOSC), and pin map:

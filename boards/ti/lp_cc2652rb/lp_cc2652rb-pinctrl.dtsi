@@ -60,11 +60,17 @@
 		input-enable;
 	};
 
-	/* GPIO CS: spi0 uses cs-gpios on DIO11. SSI0 FSS would steal the pin
-	 * when the SPI driver applies this pinctrl state during configure.
+	/* GPIO CS: spi0 uses cs-gpios on DIO11 (header) and DIO20 (flash).
+	 * SSI0 FSS would steal the pin when the SPI driver applies this
+	 * pinctrl state during configure.
 	 */
 	spi0_cs_default: spi0_cs_default {
 		pinmux = <11 IOC_PORT_GPIO>;
+		bias-disable;
+	};
+
+	spi0_flash_cs_default: spi0_flash_cs_default {
+		pinmux = <20 IOC_PORT_GPIO>;
 		bias-disable;
 	};
 
