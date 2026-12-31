@@ -301,9 +301,10 @@ if (-not $Runner -and $Board -eq "nrf52840dk/nrf52840") {
     $Runner = "jlink"
 }
 
-# Preserve -Batch flag when auto-selecting J-Link for nRF52840 DK (required for non-interactive CI use)
+# Probe detection: do NOT pass -Batch to Python preflight (zplatform_env.py doesn't accept it)
+# -Batch is handled later in the actual runner execution path for OpenOCD/J-Link GDB
 $probeArgs = @("--require-flash-tools", "--board", $Board)
-if ($Runner) { $probeArgs += @("--runner", $Runner, "-Batch") } else { $probeArgs += @("-Batch") }
+if ($Runner) { $probeArgs += @("--runner", $Runner) } else { $probeArgs += @() }
 & (Get-ZPlatformVenvPython) $script:ZPlatformEnvPy @probeArgs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
