@@ -9,6 +9,8 @@ tests:
     harness_config:
       type: multi_line
       regex:
+        # Require initialization and successful TX to pass test
         - "IEEE 802.15.4 peer transmitter"
         - "PAN=0x2a2a channel=15 dst=0xc252"
+        # This line ensures at least one TX succeeded before console test passes
         - "\\[PASS\\] TX seq="

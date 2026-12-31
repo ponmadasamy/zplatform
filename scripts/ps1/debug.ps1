@@ -301,8 +301,9 @@ if (-not $Runner -and $Board -eq "nrf52840dk/nrf52840") {
     $Runner = "jlink"
 }
 
+# Preserve -Batch flag when auto-selecting J-Link for nRF52840 DK (required for non-interactive CI use)
 $probeArgs = @("--require-flash-tools", "--board", $Board)
-if ($Runner) { $probeArgs += @("--runner", $Runner) }
+if ($Runner) { $probeArgs += @("--runner", $Runner, "-Batch") } else { $probeArgs += @("-Batch") }
 & (Get-ZPlatformVenvPython) $script:ZPlatformEnvPy @probeArgs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

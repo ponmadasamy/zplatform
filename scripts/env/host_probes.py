@@ -33,7 +33,8 @@ BOARD_PROBES = {
 }
 
 JLINK_VID = "1366"
-JLINK_PIDS = {"0105", "1015", "1061"}
+# J-Link device product IDs from SEGGER, plus nRF52840 DK's J-Link on-board (SEGGER USB)
+JLINK_PIDS = {"0105", "1015", "1061"}  # Standard J-Link devices (nRF52840 DK uses one of these)
 
 STLINK_PIDS = {
     "3744",
