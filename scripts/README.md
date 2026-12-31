@@ -12,8 +12,15 @@ scripts/
 └── env/    # Shared Python environment manager
 ```
 
-Pick the folder for your host — no wrappers. Every script supports `-Help` /
-`--help`.
+Pick the folder for your host - no wrappers. Every script supports `-Help` /
+`--help` / `-h`.
+
+Help exits `0`. Usage errors print the problem plus `Run: <script> --help` and
+exit `2`. Runtime failures from the ZPlatform wrappers print `ERROR:` plus an
+actionable `Next:` step and exit `1`. Host package-manager commands inside
+`setup-zephyr` (winget, Homebrew, apt-get) are routed through that same failure
+path when they fail. Shell wrappers print `Next:` hints with real line breaks
+and leave interpolated path backslashes unchanged.
 
 ## Shell parity
 
@@ -75,6 +82,9 @@ Empty `flash` / `debug` (no app args) uses `build/.zplatform-last-build`.
 --sync / -Sync              west update to locked Zephyr revision
 --sync-manifest             Rewrite west.yml revision from toolchain.yml
 --check-latest / -CheckLatest / -Update
+--no-install-sdk            Do not install a Zephyr SDK automatically
+--no-install-host           Skip host tool installation during --ensure
+--runner NAME               Flash/debug runner to validate
 ```
 
 ```powershell
@@ -98,8 +108,8 @@ Existing SDK installs are never uninstalled.
 
 Kinds: `demo` | `sample <name>`. The current sample directories are
 `board_bringup`, `gpio`, `sensor`, `spi_flash`, `adc`, `pwm`, `lcd`,
-`ext_sram`, `microsd`, `lvgl`, `rtc`, `dac`, `can`, `usb_cdc`, and
-`ieee802154`.
+`ext_sram`, `microsd`, `lvgl`, `rtc`, `dac`, `can`, `usb_cdc`,
+`ieee802154`, and `ieee802154_peer`.
 The build scripts resolve sample names from `samples/<name>/`.
 
 | Flag | Config | Behavior |
@@ -117,6 +127,9 @@ The build scripts resolve sample names from `samples/<name>/`.
 .\scripts\ps1\build.ps1 demo -Board stm3210e_eval -Mcuboot
 .\scripts\ps1\build.ps1 demo -Board stm3210e_eval -Clean
 .\scripts\ps1\build.ps1 sample gpio -Board stm3210e_eval
+.\scripts\ps1\build.ps1 sample board_bringup -Board nrf52840dk/nrf52840
+.\scripts\ps1\build.ps1 sample ieee802154_peer -Board nrf52840dk/nrf52840
+.\scripts\ps1\build.ps1 demo -Board nrf52840dk/nrf52840
 .\scripts\ps1\profile.ps1 demo -Board stm3210e_eval
 ```
 
@@ -224,8 +237,12 @@ scripts\cmd\clean.cmd demo --config default
 
 Never rebuild. Select `demo` or `sample <name>` + `-Config` / `--config`, or
 omit args to use last build. Resolves the board first, then ensures that
-board's probe (STM3210E-EVAL: ST-LINK on CN9; LP-CC2652RB: onboard XDS110).
-Missing Windows probe drivers trigger an elevated install.
+board's probe (STM3210E-EVAL: ST-LINK on CN9; LP-CC2652RB: onboard XDS110;
+nRF52840-DK: onboard SEGGER J-Link).
+Missing Windows ST-LINK / XDS110 probe drivers trigger an elevated install.
+For nRF52840-DK, install SEGGER J-Link Software separately; flash/debug use
+J-Link by default for `nrf52840dk/nrf52840` and detect its standard Windows
+install path.
 
 ```powershell
 .\scripts\ps1\flash.ps1 demo -Config default
@@ -239,6 +256,7 @@ Missing Windows probe drivers trigger an elevated install.
 .\scripts\ps1\debug.ps1 demo -Config default
 .\scripts\ps1\debug.ps1 demo -Config mcuboot
 .\scripts\ps1\debug.ps1 sample board_bringup -Config default
+.\scripts\ps1\debug.ps1 demo -Board nrf52840dk/nrf52840
 .\scripts\ps1\debug.ps1
 ```
 

@@ -18,14 +18,32 @@ usage() {
 Usage:
   $0 [--board BOARD] [--build] [--clean|--clean-all]
 
-  --build (default): MCUboot bootloader + signed slot0 app (v1) + signed v2
-  --clean            Before build: remove demo/mcuboot + boot/mcuboot trees
-  --clean-all        Before build: remove entire build/<board>/
+Build the full MCUboot path for the per-board demo (demo/<board>/):
+bootloader + signed slot0 app (v1) + signed v2, then print flash addresses.
 
-Hardware flash/upgrade on Windows: scripts/ps1/mcuboot_demo.ps1 -Flash [-Upgrade]
+Options:
+  --board BOARD   Target board (default: ${ZPLATFORM_DEFAULT_BOARD})
+  --build         Build MCUboot + signed app images (default)
+  --clean         Before build: remove demo/mcuboot + boot/mcuboot trees
+  --clean-all     Before build: remove entire build/<board>/
+  -h, --help, -Help Show this help
 
-Standalone demo: ./scripts/sh/demo.sh --help
-Standalone clean: ./scripts/sh/clean.sh --help
+Examples:
+  ./scripts/sh/mcuboot_demo.sh --board stm3210e_eval --build
+  ./scripts/sh/mcuboot_demo.sh --board stm3210e_eval --clean --build
+
+Prerequisites:
+  Run ./scripts/sh/setup-zephyr.sh --ensure once per machine/checkout.
+  Signing key: keys/root-ec-p256.pem (see keys/README.md).
+
+Hardware flash/upgrade on Windows:
+  scripts/ps1/mcuboot_demo.ps1 -Board BOARD -Flash [-Upgrade]
+
+Related:
+  ./scripts/sh/demo.sh --help
+  ./scripts/sh/clean.sh --help
+  ./scripts/sh/build.sh --help
+  docs/boards/stm3210e_eval.md
 EOF
 }
 
@@ -36,18 +54,21 @@ CLEAN_ALL=0
 
 while [[ $# -gt 0 ]]; do
 	case "$1" in
-	--board) BOARD="$2"; shift 2 ;;
+	--board)
+		[[ $# -ge 2 ]] || zplatform_usage_error "--board requires a board name" "$0"
+		BOARD="$2"
+		shift 2
+		;;
 	--build) DO_BUILD=1; shift ;;
 	--clean) CLEAN=1; shift ;;
 	--clean-all) CLEAN_ALL=1; shift ;;
-	-h|--help) usage; exit 0 ;;
-	*) echo "error: unknown argument: $1" >&2; usage; exit 1 ;;
+	-h|--help|-Help) usage; exit 0 ;;
+	*) zplatform_usage_error "unknown argument: $1" "$0" ;;
 	esac
 done
 
 if [[ "${CLEAN}" -eq 1 && "${CLEAN_ALL}" -eq 1 ]]; then
-	echo "error: use only one of --clean or --clean-all" >&2
-	exit 1
+	zplatform_usage_error "use only one of --clean or --clean-all" "$0"
 fi
 
 if [[ "${DO_BUILD}" -eq 0 ]]; then
@@ -77,17 +98,14 @@ elif [[ "${CLEAN}" -eq 1 ]]; then
 fi
 
 if [[ ! -f "${KEY}" ]]; then
-	echo "error: missing signing key ${KEY}" >&2
-	echo "See keys/README.md to generate a development key." >&2
-	exit 1
+	zplatform_fail "missing signing key ${KEY}" "Generate the development key as described in keys/README.md, then retry."
 fi
 
 BOARD_DIR="$(zplatform_board_dir "${BOARD}" || true)"
 MCUBOOT_CONF="${BOARD_DIR}/support/mcuboot.conf"
 MCUBOOT_OV="${BOARD_DIR}/support/mcuboot.overlay"
 if [[ -z "${BOARD_DIR}" || ! -f "${MCUBOOT_CONF}" ]]; then
-	echo "error: no MCUboot support for board '${BOARD}' (expected boards/<vendor>/${BOARD}/support/mcuboot.conf)" >&2
-	exit 1
+	zplatform_fail "no MCUboot support for board '${BOARD}' (expected boards/<vendor>/${BOARD}/support/mcuboot.conf)" "Use a board with MCUboot support (e.g. --board stm3210e_eval), or see docs/boards/."
 fi
 
 IMGTOOL=""
@@ -96,13 +114,14 @@ if command -v imgtool >/dev/null 2>&1; then
 elif [[ -f "${ZEPHYR_BASE}/../bootloader/mcuboot/scripts/imgtool.py" ]]; then
 	IMGTOOL="python ${ZEPHYR_BASE}/../bootloader/mcuboot/scripts/imgtool.py"
 else
-	echo "error: imgtool not found" >&2
-	exit 1
+	zplatform_fail "imgtool not found" "Run ./scripts/sh/setup-zephyr.sh --ensure to update the west workspace (MCUboot is part of it)."
 fi
 
 echo "=== 1) Build MCUboot (board=${BOARD}) ==="
 MCUBOOT_DIR="$(zplatform_build_dir "${BOARD}" boot mcuboot default)"
-MCUBOOT_SRC_DIR="$(cd "${ZEPHYR_BASE}/../bootloader/mcuboot/boot/zephyr" && pwd)"
+if ! MCUBOOT_SRC_DIR="$(cd "${ZEPHYR_BASE}/../bootloader/mcuboot/boot/zephyr" 2>/dev/null && pwd)"; then
+	zplatform_fail "MCUboot source not found under ${ZEPHYR_BASE}/../bootloader/mcuboot" "Run ./scripts/sh/setup-zephyr.sh --sync to update the west workspace."
+fi
 WS="${ZPLATFORM_WEST_WORKSPACE:-}"
 if [[ -n "${WS}" ]] && command -v cygpath >/dev/null 2>&1; then
 	WS="$(cygpath -u "${WS}")"
@@ -141,8 +160,7 @@ BIN="${APP_DIR}/zephyr/zephyr.bin"
 SIGNED_V1="${APP_DIR}/zephyr/zephyr.signed.bin"
 SIGNED_V2="${APP_DIR}/zephyr/zephyr.signed.v2.bin"
 if [[ ! -f "${SIGNED_V1}" ]]; then
-	echo "error: expected west-signed image missing: ${SIGNED_V1}" >&2
-	exit 1
+	zplatform_fail "expected west-signed image missing: ${SIGNED_V1}" "Check the build output above; re-run with --clean --build if the image was not signed."
 fi
 
 echo "=== 3) Sign v2.0.0 for slot1 upgrade demo ==="

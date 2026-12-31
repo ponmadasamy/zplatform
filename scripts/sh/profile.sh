@@ -14,13 +14,30 @@ usage() {
 	cat <<EOF
 Usage: $0 [demo|sample <name>] [--board BOARD]
 
-Builds with CONFIG_ZPLATFORM_PROFILING and thread/runtime stats enabled.
+Build with profiling configuration (config=profile) and thread/runtime stats.
+
+Options:
+  --board BOARD   Target board (default: ${ZPLATFORM_DEFAULT_BOARD})
+  -h, --help, -Help Show this help
+
+Examples:
+  ./scripts/sh/profile.sh demo --board stm3210e_eval
+  ./scripts/sh/profile.sh sample gpio --board nrf52840dk/nrf52840
+
+Prerequisites:
+  Run ./scripts/sh/setup-zephyr.sh --ensure once per machine/checkout.
+
 Measures (where supported on Cortex-M3):
   - DWT CYCCNT cycle counter samples
   - Zephyr thread runtime statistics (if enabled)
   - Stack high-water marks (CONFIG_INIT_STACKS)
 
 Does not enable Segger SystemView by default (optional, heavy).
+
+Related:
+  ./scripts/sh/build.sh --help
+  ./scripts/sh/flash.sh --help
+  ./scripts/sh/debug.sh --help
 EOF
 }
 
@@ -37,19 +54,22 @@ while [[ $# -gt 0 ]]; do
 	sample)
 		KIND="sample"
 		NAME="${2:-}"
+		if [[ -z "${NAME}" || "${NAME}" == --* ]]; then
+			zplatform_usage_error "sample name required (e.g. sample gpio)" "$0"
+		fi
 		shift 2
 		;;
 	--board)
+		[[ $# -ge 2 ]] || zplatform_usage_error "--board requires a board name" "$0"
 		BOARD="$2"
 		shift 2
 		;;
-	-h|--help)
+	-h|--help|-Help)
 		usage
 		exit 0
 		;;
 	*)
-		echo "error: unknown argument: $1" >&2
-		exit 1
+		zplatform_usage_error "unknown argument: $1" "$0"
 		;;
 	esac
 done

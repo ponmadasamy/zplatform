@@ -16,33 +16,44 @@ param(
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\common.ps1"
 
-if ($Help -or -not $Kind) {
+$HelpCmd = ".\scripts\ps1\build.ps1"
+
+if ($Help) {
     Write-Host @"
 Usage:
   .\scripts\ps1\build.ps1 <demo|sample> [name] [options]
 
+Build a ZPlatform demo or sample with west.
+
 Kinds:
   demo              Per-board app: demo/<Board>/  (e.g. demo/stm3210e_eval)
-  sample <name>     Shared sample: samples/<name>/  (board_bringup|gpio|sensor|spi_flash|adc|pwm|lcd|ext_sram|microsd|lvgl)
+  sample <name>     Shared sample: samples/<name>/  (board_bringup|gpio|sensor|spi_flash|adc|pwm|lcd|ext_sram|microsd|lvgl|rtc|dac|can|usb_cdc|ieee802154|ieee802154_peer)
 
 Options:
-  -Board BOARD      Target board (default: stm3210e_eval)
+  -Board BOARD      Target board (default: $($script:ZPlatformDefaultBoard))
   -Clean            Delete this config's build dir before configuring
   -DebugBuild       Config=debug   (assertions, thread names)
   -Release          Config=release (size opts)
   -Mcuboot          Config=mcuboot - link into slot0 and sign with imgtool
                     (zephyr.signed.bin). Requires keys/root-ec-p256.pem.
+  -Help             Show this help
 
-Standalone clean (targeted / board / all):
-  .\scripts\ps1\clean.ps1 -Help
+Examples:
+  .\scripts\ps1\build.ps1 demo -Board stm3210e_eval
+  .\scripts\ps1\build.ps1 demo -Board nrf52840dk/nrf52840
+  .\scripts\ps1\build.ps1 sample gpio -Board stm3210e_eval
+  .\scripts\ps1\build.ps1 sample ieee802154 -Board lp_cc2652rb
+  .\scripts\ps1\build.ps1 demo -Board stm3210e_eval -Mcuboot
+
+Prerequisites:
+  Run .\scripts\ps1\setup-zephyr.ps1 -Ensure once per machine/checkout.
 
 Configs write to separate trees (no overwrite):
   build/<board>/demo/<config>/
   build/<board>/sample/<name>/<config>/
 
 default vs -Mcuboot (linker / partitions):
-  default   Base DTS: single code_partition (whole 1 MiB) + zephyr,code-partition.
-            Layout print marks code as <- THIS IMAGE.
+  default   Base DTS: single code_partition (whole flash) + zephyr,code-partition.
   -Mcuboot  Overlays replace partitions with boot/slot0/slot1/storage and link
             the app into slot0 (448 KiB @ 0x80000 / bank2, header 0x200).
 
@@ -54,8 +65,27 @@ Where to change the flash map:
   boards/st/stm3210e_eval/support/mcuboot.conf              MCUboot Kconfig
 
 After each build, a partition/linker summary is printed from the build tree.
+
+Related:
+  .\scripts\ps1\clean.ps1 -Help
+  .\scripts\ps1\flash.ps1 -Help
+  .\scripts\ps1\debug.ps1 -Help
+  docs/boards/
 "@
-    exit $(if ($Help) { 0 } else { 1 })
+    exit 0
+}
+
+if (-not $Kind) {
+    Fail-ZPlatformUsage "missing kind (demo|sample)" $HelpCmd
+}
+if ($Kind -notin @("demo", "sample")) {
+    Fail-ZPlatformUsage "unknown kind '$Kind' (expected demo or sample)" $HelpCmd
+}
+if ($Kind -eq "sample" -and -not $Name) {
+    Fail-ZPlatformUsage "sample requires a name (e.g. sample gpio)" $HelpCmd
+}
+if (($DebugBuild -and $Release) -or ($Mcuboot -and ($DebugBuild -or $Release))) {
+    Fail-ZPlatformUsage "choose only one config: -DebugBuild, -Release, or -Mcuboot" $HelpCmd
 }
 
 if (-not $Board) { $Board = $script:ZPlatformDefaultBoard }
@@ -94,11 +124,11 @@ if ($Mcuboot) {
     $boardDir = Get-ZPlatformBoardDir -Board $Board
     $overlayPath = if ($boardDir) { Join-Path $boardDir "${Board}_mcuboot.overlay" } else { $null }
     if (-not $overlayPath -or -not (Test-Path -LiteralPath $overlayPath)) {
-        throw "MCUboot overlay not found for board $Board (expected boards/<vendor>/$Board/${Board}_mcuboot.overlay)"
+        Fail-ZPlatform "MCUboot overlay not found for board $Board (expected boards/<vendor>/$Board/${Board}_mcuboot.overlay)" -Next "Use a board with MCUboot support (e.g. -Board stm3210e_eval), or see docs/boards/."
     }
     $keyPath = Join-Path $script:ZPlatformRoot "keys\root-ec-p256.pem"
     if (-not (Test-Path -LiteralPath $keyPath)) {
-        throw "Missing signing key $keyPath - see keys/README.md"
+        Fail-ZPlatform "Missing signing key $keyPath" -Next "Generate the development key as described in keys/README.md, then re-run the build."
     }
     $overlay = ($overlayPath -replace '\\', '/')
     $extraConf = Join-Path $app.Path "prj_mcuboot.conf"

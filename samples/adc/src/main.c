@@ -61,10 +61,10 @@ int main(void)
 			val_mv = sample_buf;
 			err = adc_raw_to_millivolts_dt(&adc_chan, &val_mv);
 			if (err < 0) {
-				printk("RV1 raw=%" PRIu16 " (mV n/a)\n",
+				printk("ADC raw=%" PRIu16 " (mV n/a)\n",
 				       sample_buf);
 			} else {
-				printk("RV1 raw=%" PRIu16 " (%" PRId32 " mV)\n",
+				printk("ADC raw=%" PRIu16 " (%" PRId32 " mV)\n",
 				       sample_buf, val_mv);
 			}
 		}

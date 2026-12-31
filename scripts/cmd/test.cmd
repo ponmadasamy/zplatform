@@ -15,8 +15,9 @@ set "FOCUS="
 set "BOARD=%ZPLATFORM_DEFAULT_BOARD%"
 set "NATIVE="
 
-if /i "%~1"=="--help" goto usage
-if /i "%~1"=="-h" goto usage
+if /i "%~1"=="--help" goto help
+if /i "%~1"=="-h" goto help
+if /i "%~1"=="-Help" goto help
 
 set "FIRST=%~1"
 if not "%FIRST%"=="" if /i not "%FIRST:~0,2%"=="--" (
@@ -27,6 +28,10 @@ if not "%FIRST%"=="" if /i not "%FIRST:~0,2%"=="--" (
 :parse
 if "%~1"=="" goto after_parse
 if /i "%~1"=="--board" (
+  if "%~2"=="" (
+    echo ERROR: --board requires a board name 1>&2
+    goto usage_error
+  )
   set "BOARD=%~2"
   shift
   shift
@@ -37,7 +42,9 @@ if /i "%~1"=="--native" (
   shift
   goto parse
 )
-if /i "%~1"=="--help" goto usage
+if /i "%~1"=="--help" goto help
+if /i "%~1"=="-h" goto help
+if /i "%~1"=="-Help" goto help
 echo ERROR: unknown option %~1 1>&2
 goto usage_error
 
@@ -52,7 +59,7 @@ if /i not "%ZP_REPO_DRV%"=="%ZP_WS_DRV%" (
   echo ERROR: twister cannot load tests across Windows drives. 1>&2
   echo   repo      : %ZPLATFORM_ROOT% 1>&2
   echo   workspace : %ZPLATFORM_WEST_WORKSPACE% 1>&2
-  echo Put zplatform on the same drive as the west workspace. 1>&2
+  echo Next: Put zplatform on the same drive as the west workspace, or set ZPLATFORM_WEST_WORKSPACE to a workspace on %ZP_REPO_DRV%. 1>&2
   exit /b 1
 )
 
@@ -60,6 +67,7 @@ set "TEST_ROOT=%ZPLATFORM_ROOT%\tests"
 if defined FOCUS set "TEST_ROOT=%TEST_ROOT%\%FOCUS%"
 if not exist "%TEST_ROOT%" (
   echo ERROR: test path not found: %TEST_ROOT% 1>&2
+  echo Next: Check tests\ for available test paths, then retry. 1>&2
   exit /b 1
 )
 
@@ -84,12 +92,40 @@ if defined NATIVE (
 
 set "WEST_CMDLINE=twister !TW_ARGS!"
 call "%ZP_CMD%common.cmd" west
-exit /b %ERRORLEVEL%
+rem Capture west's status immediately. ZP_FAIL_RC is only set by the fail helper.
+set "WEST_RC=!ERRORLEVEL!"
+if !WEST_RC! NEQ 0 (
+  echo ERROR: west twister failed 1>&2
+  echo Next: Check the test path/board and the Twister output above, then retry. 1>&2
+  exit /b !WEST_RC!
+)
+exit /b 0
 
-:usage
-echo Usage: scripts\cmd\test.cmd [platform/smoke] [--board BOARD] [--native]
+:help
+echo Usage: scripts\cmd\test.cmd [focus] [--board BOARD] [--native]
+echo.
+echo Run Ztest / Twister tests for ZPlatform.
+echo.
+echo Options:
+echo   focus           Optional test path under tests\ ^(e.g. platform/smoke^)
+echo   --board BOARD   Target board for build-only runs ^(default: %ZPLATFORM_DEFAULT_BOARD%^)
+echo   --native        Build/run for native_sim instead of hardware board
+echo   -h, --help      Show this help
+echo.
+echo Examples:
+echo   scripts\cmd\test.cmd
+echo   scripts\cmd\test.cmd platform/smoke
+echo   scripts\cmd\test.cmd platform/smoke --native
+echo.
+echo Prerequisites:
+echo   Run scripts\cmd\setup-zephyr.cmd --ensure once per machine/checkout.
+echo   Repo and west workspace must be on the same Windows drive for Twister.
+echo.
+echo Related:
+echo   scripts\cmd\setup-zephyr.cmd --help
+echo   tests\
 exit /b 0
 
 :usage_error
-echo Usage: scripts\cmd\test.cmd [platform/smoke] [--board BOARD] [--native]
-exit /b 1
+echo Run: scripts\cmd\test.cmd --help 1>&2
+exit /b 2

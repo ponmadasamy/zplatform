@@ -15,8 +15,33 @@ usage() {
 Usage:
   $0 [demo|sample <name>] [--board BOARD] [--config CFG] [--erase] [--runner NAME]
 
+Program an existing build/<board>/... tree. Never rebuilds.
+
+Options:
+  --board BOARD    Target board (default: ${ZPLATFORM_DEFAULT_BOARD})
+  --config CFG     default|debug|release|profile|mcuboot (matching build config)
+  --erase          Full chip erase before program
+  --runner NAME    Override runner (stm32cubeprogrammer|openocd|jlink|...)
+  -h, --help, -Help Show this help
+
   No app args: flash the last successful build (build/.zplatform-last-build).
-  Flash never rebuilds — it only selects an existing build/<board>/... tree.
+  --config mcuboot flashes slot0 only; use mcuboot_demo.ps1 -Flash for boot+app.
+
+Examples:
+  ./scripts/sh/flash.sh demo --config default
+  ./scripts/sh/flash.sh demo --config mcuboot
+  ./scripts/sh/flash.sh sample gpio --config default
+  ./scripts/sh/flash.sh demo --board nrf52840dk/nrf52840
+
+Prerequisites:
+  Build the app first (flash never builds); connect the board/probe.
+  Missing probe drivers: ./scripts/sh/setup-zephyr.sh --ensure-probes
+
+Related:
+  ./scripts/sh/build.sh --help
+  ./scripts/sh/debug.sh --help
+  ./scripts/sh/mcuboot_demo.sh --help
+  docs/boards/
 EOF
 }
 
@@ -38,16 +63,17 @@ while [[ $# -gt 0 ]]; do
 		KIND="sample"
 		NAME="${2:-}"
 		if [[ -z "${NAME}" || "${NAME}" == --* ]]; then
-			echo "error: sample name required" >&2
-			exit 1
+			zplatform_usage_error "sample name required (e.g. sample gpio)" "$0"
 		fi
 		shift 2
 		;;
 	--board)
+		[[ $# -ge 2 ]] || zplatform_usage_error "--board requires a board name" "$0"
 		BOARD="$2"
 		shift 2
 		;;
 	--config)
+		[[ $# -ge 2 ]] || zplatform_usage_error "--config requires a config name" "$0"
 		CONFIG="$2"
 		shift 2
 		;;
@@ -56,17 +82,16 @@ while [[ $# -gt 0 ]]; do
 		shift
 		;;
 	--runner)
+		[[ $# -ge 2 ]] || zplatform_usage_error "--runner requires a runner name" "$0"
 		RUNNER="$2"
 		shift 2
 		;;
-	-h|--help)
+	-h|--help|-Help)
 		usage
 		exit 0
 		;;
 	*)
-		echo "error: unknown argument: $1" >&2
-		usage
-		exit 1
+		zplatform_usage_error "unknown argument: $1" "$0"
 		;;
 	esac
 done
@@ -84,8 +109,7 @@ if [[ -n "${KIND}" ]]; then
 else
 	zplatform_read_last_build
 	if [[ -n "${BOARD}" && "${BOARD}" != "${board}" ]]; then
-		echo "error: saved build targets ${board}; select a ${BOARD} build with demo|sample" >&2
-		exit 1
+		zplatform_fail "saved build targets ${board}; cannot use it for board ${BOARD}" "Select a ${BOARD} build explicitly:"$'\n'"  ./scripts/sh/flash.sh demo --board ${BOARD}"
 	fi
 	BOARD="${board}"
 	if [[ -n "${CONFIG}" && "${CONFIG}" != "${configuration}" ]]; then
@@ -96,10 +120,14 @@ else
 		CFG="${configuration}"
 		APP_DISP="${application}"
 		if [[ ! -d "${BUILD_DIR}/zephyr" ]]; then
-			echo "error: last build missing at ${BUILD_DIR}" >&2
-			exit 1
+			hint="$(zplatform_build_hint "${BOARD}" "${kind}" "${application}" "${configuration}")"
+			zplatform_fail "last build missing at ${BUILD_DIR}" "Rebuild it first:"$'\n'"  ${hint}"
 		fi
 	fi
+fi
+
+if [[ -z "${RUNNER}" && "${BOARD}" == "nrf52840dk/nrf52840" ]]; then
+	RUNNER="jlink"
 fi
 
 PROBE_ARGS=(--require-flash-tools --board "${BOARD}")

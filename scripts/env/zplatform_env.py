@@ -45,6 +45,7 @@ try:
         elevate_windows_probe_install,
         ensure_probes,
         install_windows_probe_drivers,
+        jlink_bin,
         needs_windows_driver_install,
         windows_is_admin,
         print_probe_status,
@@ -64,6 +65,7 @@ except ImportError:  # imported as scripts.env.host_pre
         elevate_windows_probe_install,
         ensure_probes,
         install_windows_probe_drivers,
+        jlink_bin,
         needs_windows_driver_install,
         windows_is_admin,
         print_probe_status,
@@ -138,13 +140,19 @@ def version_str(v: tuple[int, ...]) -> str:
 def load_toolchain() -> dict[str, Any]:
     path = toolchain_path()
     if not path.is_file():
-        die(f"missing toolchain config: {path}")
+        die(
+            f"missing toolchain config: {path}",
+            hint="Restore config/toolchain.yml from git, then re-run setup-zephyr.",
+        )
     text = path.read_text(encoding="utf-8")
     if yaml is None:
         return _parse_toolchain_minimal(text)
     data = yaml.safe_load(text)
     if not isinstance(data, dict):
-        die("toolchain.yml must be a mapping")
+        die(
+            "toolchain.yml must be a mapping",
+            hint="Fix YAML syntax in config/toolchain.yml, then re-run setup-zephyr --ensure.",
+        )
     return data
 
 
@@ -227,7 +235,10 @@ def sync_west_manifest(cfg: dict[str, Any]) -> None:
         flags=re.MULTILINE,
     )
     if n != 1:
-        die("failed to update west.yml revision (pattern not found)")
+        die(
+            "failed to update west.yml revision (pattern not found)",
+            hint="Restore west.yml from git, then re-run ./scripts/sh/setup-zephyr.sh --sync-manifest.",
+        )
     path.write_text(new, encoding="utf-8")
     info(f"Synced west.yml revision -> {rev}")
 
@@ -253,8 +264,10 @@ def warn(msg: str) -> None:
     print(f"WARNING: {msg}", file=sys.stderr)
 
 
-def die(msg: str, code: int = 1) -> None:
+def die(msg: str, code: int = 1, hint: str = "") -> None:
     print(f"ERROR: {msg}", file=sys.stderr)
+    if hint:
+        print(f"Next: {hint}", file=sys.stderr)
     raise SystemExit(code)
 
 
@@ -311,10 +324,11 @@ def ensure_host_python(cfg: dict[str, Any]) -> None:
         die(
             f"Required Python : >= {need}\n"
             f"Detected Python : {have}\n"
-            f"Environment status: INCOMPATIBLE\n"
-            f"Remediation: install Python {need}+ and re-run "
-            f"./scripts/sh/setup-zephyr.sh (do not replace system Python; "
-            f"use an official installer or pyenv)."
+            f"Environment status: INCOMPATIBLE",
+            hint=(
+                f"Install Python {need}+ (official installer or pyenv), open a new terminal, "
+                "then re-run ./scripts/sh/setup-zephyr.sh --ensure."
+            ),
         )
 
 
@@ -931,9 +945,9 @@ def check_flash_tools() -> dict[str, ToolStatus]:
         ),
         "JLinkExe": ToolStatus(
             "JLinkExe", False,
-            bool(which("JLinkExe") or which("JLink.exe")),
-            "found" if (which("JLinkExe") or which("JLink.exe")) else "not found",
-            which("JLinkExe") or which("JLink.exe"),
+            bool(jlink_bin()),
+            jlink_bin() or "not found",
+            jlink_bin(),
         ),
     }
 
@@ -1491,23 +1505,29 @@ def cmd_ensure(
     ok, detail = validate_manifest_agreement(cfg)
     if not ok:
         die(
-            f"Zephyr revision mismatch between config and west.yml ({detail}). "
-            f"Run: ./scripts/sh/setup-zephyr.sh --sync-manifest"
+            f"Zephyr revision mismatch between config and west.yml ({detail}).",
+            hint="Sync the manifest and workspace:\n  ./scripts/sh/setup-zephyr.sh --sync-manifest\n  ./scripts/sh/setup-zephyr.sh --sync",
         )
     ws = ensure_workspace(cfg, sync=sync)
     zephyr = inspect_zephyr(ws, cfg)
     if not zephyr.ok:
-        info("Zephyr mismatch detected — running west update to pinned revision")
+        info("Zephyr mismatch detected - running west update to pinned revision")
         run([str(venv_west()), "update"], cwd=ws, check=True)
         zephyr = inspect_zephyr(ws, cfg)
         if not zephyr.ok:
-            die(zephyr.detail or "Zephyr still mismatched after west update")
+            die(
+                zephyr.detail or "Zephyr still mismatched after west update",
+                hint="Inspect the west workspace, then re-run ./scripts/sh/setup-zephyr.sh --sync.",
+            )
 
     sdk = select_sdk(cfg)
     if not sdk.ok and install_sdk:
         sdk = try_install_sdk(ws, cfg)
     if not sdk.ok:
-        die(sdk.detail or "SDK incompatible")
+        die(
+            sdk.detail or "SDK incompatible",
+            hint="Install the Zephyr SDK version required by config/toolchain.yml, then re-run setup-zephyr --ensure.",
+        )
 
     report = gather_report(cfg, require_zephyr=True)
     return report
@@ -1518,7 +1538,10 @@ def cmd_print_env(cfg: dict[str, Any]) -> int:
     report = gather_report(cfg, require_zephyr=True)
     if not report.ready:
         print_status(report, cfg)
-        die("environment not ready; run ./scripts/sh/setup-zephyr.sh --sync")
+        die(
+            "environment not ready",
+            hint="Sync and validate the environment:\n  ./scripts/sh/setup-zephyr.sh --sync\n  ./scripts/sh/setup-zephyr.sh --status",
+        )
     assert report.workspace
     ws = Path(report.workspace)
     env = build_scoped_env(ws, report.sdk)
@@ -1548,7 +1571,10 @@ def cmd_print_env_cmd(cfg: dict[str, Any]) -> int:
     report = gather_report(cfg, require_zephyr=True)
     if not report.ready:
         print_status(report, cfg)
-        die("environment not ready; run scripts\\cmd\\setup-zephyr.cmd --sync")
+        die(
+            "environment not ready",
+            hint="Sync and validate the environment:\n  scripts\\cmd\\setup-zephyr.cmd --sync\n  scripts\\cmd\\setup-zephyr.cmd --status",
+        )
     assert report.workspace
     ws = Path(report.workspace)
     env = build_scoped_env(ws, report.sdk)
@@ -1576,13 +1602,45 @@ def cmd_print_env_cmd(cfg: dict[str, Any]) -> int:
 # CLI
 # ---------------------------------------------------------------------------
 
+class _EnvArgumentParser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:
+        self.print_usage(sys.stderr)
+        print(f"ERROR: {message}", file=sys.stderr)
+        print(f"Run: {self.prog} --help", file=sys.stderr)
+        raise SystemExit(2)
+
+
 def main(argv: Optional[list[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="ZPlatform environment manager")
-    parser.add_argument("--status", action="store_true")
+    parser = _EnvArgumentParser(
+        description="ZPlatform environment manager.",
+        epilog=(
+            "Examples:\n"
+            "  ./scripts/sh/setup-zephyr.sh --ensure\n"
+            "  ./scripts/sh/setup-zephyr.sh --status\n"
+            "  ./scripts/sh/setup-zephyr.sh --sync\n"
+            "  scripts\\cmd\\setup-zephyr.cmd --ensure\n\n"
+            "Prerequisites:\n"
+            "  Python >= 3.12 and network access for first-time setup.\n"
+            "  Default west workspace: ~/zephyrproject (override ZPLATFORM_WEST_WORKSPACE).\n\n"
+            "Related:\n"
+            "  docs/environment.md\n"
+            "  scripts/README.md"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("--status", action="store_true", help="show environment status")
     parser.add_argument("--ensure", action="store_true", help="create/validate env")
     parser.add_argument("--sync", action="store_true", help="west update to pin")
-    parser.add_argument("--sync-manifest", action="store_true")
-    parser.add_argument("--check-latest", action="store_true")
+    parser.add_argument(
+        "--sync-manifest",
+        action="store_true",
+        help="copy toolchain.yml revision into west.yml",
+    )
+    parser.add_argument(
+        "--check-latest",
+        action="store_true",
+        help="query official Zephyr releases (no pin change)",
+    )
     parser.add_argument("--update", action="store_true", help="report only; no pin change")
     parser.add_argument("--print-env", action="store_true", help="JSON env for wrappers")
     parser.add_argument(
@@ -1590,20 +1648,45 @@ def main(argv: Optional[list[str]] = None) -> int:
         action="store_true",
         help="cmd.exe set lines for scripts/cmd",
     )
-    parser.add_argument("--install-sdk", action="store_true", default=True)
-    parser.add_argument("--no-install-sdk", action="store_true")
-    parser.add_argument("--no-install-host", action="store_true")
-    parser.add_argument("--write-fingerprint", metavar="BUILD_DIR")
+    parser.add_argument(
+        "--install-sdk",
+        action="store_true",
+        default=True,
+        help="install a compatible Zephyr SDK when missing (default)",
+    )
+    parser.add_argument(
+        "--no-install-sdk",
+        action="store_true",
+        help="do not install a Zephyr SDK automatically",
+    )
+    parser.add_argument(
+        "--no-install-host",
+        action="store_true",
+        help="skip host tool installation during --ensure",
+    )
+    parser.add_argument(
+        "--write-fingerprint",
+        metavar="BUILD_DIR",
+        help="write environment fingerprint metadata into BUILD_DIR",
+    )
     parser.add_argument(
         "--print-layout",
         metavar="BUILD_DIR",
         help="print flash partitions + linker LOAD_* from a finished build dir",
     )
-    parser.add_argument("--board", default="")
-    parser.add_argument("--application", default="")
-    parser.add_argument("--config-name", default="default")
-    parser.add_argument("--banner", action="store_true")
-    parser.add_argument("--require-flash-tools", action="store_true")
+    parser.add_argument("--board", default="", help="target board name")
+    parser.add_argument("--application", default="", help="application name for banners")
+    parser.add_argument(
+        "--config-name",
+        default="default",
+        help="build configuration name (default: default)",
+    )
+    parser.add_argument("--banner", action="store_true", help="print build environment banner")
+    parser.add_argument(
+        "--require-flash-tools",
+        action="store_true",
+        help="validate flash/debug runner and probe for --board",
+    )
     parser.add_argument("--runner", default="", help="flash/debug runner to validate")
     parser.add_argument(
         "--ensure-probes",
@@ -1715,10 +1798,16 @@ def main(argv: Optional[list[str]] = None) -> int:
                 )
         else:
             if not venv_is_usable(cfg):
-                die("Project venv missing — run ./scripts/sh/setup-zephyr.sh --ensure")
+                die(
+                    "Project venv missing",
+                    hint="Create the environment first:\n  ./scripts/sh/setup-zephyr.sh --ensure",
+                )
             report = gather_report(cfg, require_zephyr=True)
             if not report.ready and (args.banner or args.write_fingerprint):
-                die("environment not ready; run ./scripts/sh/setup-zephyr.sh --sync")
+                die(
+                    "environment not ready",
+                    hint="Sync the workspace, then retry:\n  ./scripts/sh/setup-zephyr.sh --sync",
+                )
 
         assert report is not None
         if args.banner:
@@ -1755,8 +1844,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             require_board_flash_tools(board, sdk_path=report.sdk.path, runner=args.runner)
         return 0 if report.ready else 1
 
-    parser.print_help()
-    return 2
+    parser.error("no action specified (use --status, --ensure, --sync, or --help)")
 
 
 if __name__ == "__main__":

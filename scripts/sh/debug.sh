@@ -15,7 +15,30 @@ usage() {
 Usage:
   $0 [demo|sample <name>] [--board BOARD] [--config CFG] [--runner NAME]
 
-  No app args: debug the last successful build.
+Attach GDB to an existing ELF. Never rebuilds.
+
+Options:
+  --board BOARD    Target board (default: ${ZPLATFORM_DEFAULT_BOARD})
+  --config CFG     default|debug|release|profile|mcuboot (same config you built)
+  --runner NAME    Override runner (openocd|jlink|...)
+  -h, --help, -Help Show this help
+
+  No app args: debug the last successful build (build/.zplatform-last-build).
+  Default runner follows the board; nrf52840dk/nrf52840 uses J-Link.
+
+Examples:
+  ./scripts/sh/debug.sh demo --config default
+  ./scripts/sh/debug.sh sample gpio
+  ./scripts/sh/debug.sh demo --board nrf52840dk/nrf52840
+
+Prerequisites:
+  Build the app first (debug never builds); connect the board/probe.
+  Missing probe drivers: ./scripts/sh/setup-zephyr.sh --ensure-probes
+
+Related:
+  ./scripts/sh/build.sh --help
+  ./scripts/sh/flash.sh --help
+  docs/boards/
 EOF
 }
 
@@ -36,30 +59,31 @@ while [[ $# -gt 0 ]]; do
 		KIND="sample"
 		NAME="${2:-}"
 		if [[ -z "${NAME}" || "${NAME}" == --* ]]; then
-			echo "error: sample name required" >&2
-			exit 1
+			zplatform_usage_error "sample name required (e.g. sample gpio)" "$0"
 		fi
 		shift 2
 		;;
 	--board)
+		[[ $# -ge 2 ]] || zplatform_usage_error "--board requires a board name" "$0"
 		BOARD="$2"
 		shift 2
 		;;
 	--config)
+		[[ $# -ge 2 ]] || zplatform_usage_error "--config requires a config name" "$0"
 		CONFIG="$2"
 		shift 2
 		;;
 	--runner)
+		[[ $# -ge 2 ]] || zplatform_usage_error "--runner requires a runner name" "$0"
 		RUNNER="$2"
 		shift 2
 		;;
-	-h|--help)
+	-h|--help|-Help)
 		usage
 		exit 0
 		;;
 	*)
-		echo "error: unknown argument: $1" >&2
-		exit 1
+		zplatform_usage_error "unknown argument: $1" "$0"
 		;;
 	esac
 done
@@ -73,8 +97,7 @@ if [[ -n "${KIND}" ]]; then
 else
 	zplatform_read_last_build
 	if [[ -n "${BOARD}" && "${BOARD}" != "${board}" ]]; then
-		echo "error: saved build targets ${board}; select a ${BOARD} build with demo|sample" >&2
-		exit 1
+		zplatform_fail "saved build targets ${board}; cannot use it for board ${BOARD}" "Select a ${BOARD} build explicitly:"$'\n'"  ./scripts/sh/debug.sh demo --board ${BOARD}"
 	fi
 	BOARD="${board}"
 	if [[ -n "${CONFIG}" && "${CONFIG}" != "${configuration}" ]]; then
@@ -82,10 +105,14 @@ else
 	else
 		BUILD_DIR="${build_dir}"
 		if [[ ! -d "${BUILD_DIR}/zephyr" ]]; then
-			echo "error: last build missing at ${BUILD_DIR}" >&2
-			exit 1
+			hint="$(zplatform_build_hint "${BOARD}" "${kind}" "${application}" "${configuration}")"
+			zplatform_fail "last build missing at ${BUILD_DIR}" "Rebuild it first:"$'\n'"  ${hint}"
 		fi
 	fi
+fi
+
+if [[ -z "${RUNNER}" && "${BOARD}" == "nrf52840dk/nrf52840" ]]; then
+	RUNNER="jlink"
 fi
 
 ROOT_PY="$(zplatform_venv_python)"
@@ -98,8 +125,7 @@ fi
 
 ELF="${BUILD_DIR}/zephyr/zephyr.elf"
 if [[ ! -f "${ELF}" ]]; then
-	echo "error: ELF not found: ${ELF}" >&2
-	exit 1
+	zplatform_fail "ELF not found: ${ELF}" "Rebuild the app first:"$'\n'"  ./scripts/sh/build.sh demo --board ${BOARD}"
 fi
 
 ARGS=(-d "${BUILD_DIR}")

@@ -9,6 +9,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 ENV_PY="${SCRIPT_DIR}/../env/zplatform_env.py"
+# shellcheck disable=SC1091
+source "${SCRIPT_DIR}/common.sh"
 
 refresh_windows_path() {
 	case "$(uname -s 2>/dev/null || true)" in
@@ -74,27 +76,32 @@ install_host_python() {
 	case "${os}" in
 	MINGW*|MSYS*|CYGWIN*)
 		if ! command -v winget >/dev/null 2>&1 && ! command -v winget.exe >/dev/null 2>&1; then
-			echo "ERROR: Python >= 3.12 required and winget was not found." >&2
-			exit 1
+			zplatform_fail "Python >= 3.12 required and winget was not found." "Install Python 3.12 manually, open a new terminal, then re-run:"$'\n'"  ./scripts/sh/setup-zephyr.sh --ensure"
 		fi
-		winget.exe install -e --id Python.Python.3.12 --scope user \
-			--accept-package-agreements --accept-source-agreements --disable-interactivity
+		if ! winget.exe install -e --id Python.Python.3.12 --scope user \
+			--accept-package-agreements --accept-source-agreements --disable-interactivity; then
+			zplatform_fail "winget failed to install Python 3.12." "Install Python 3.12 manually, open a new terminal, then re-run:"$'\n'"  ./scripts/sh/setup-zephyr.sh --ensure"
+		fi
 		refresh_windows_path
 		;;
 	Darwin)
 		if ! command -v brew >/dev/null 2>&1; then
-			echo "ERROR: Python >= 3.12 required. Install Homebrew python3, then re-run." >&2
-			exit 1
+			zplatform_fail "Python >= 3.12 required and Homebrew was not found." "Install Homebrew + python3, then re-run:"$'\n'"  ./scripts/sh/setup-zephyr.sh --ensure"
 		fi
-		brew install python3
+		if ! brew install python3; then
+			zplatform_fail "Homebrew failed to install python3." "Install python3 manually, then re-run:"$'\n'"  ./scripts/sh/setup-zephyr.sh --ensure"
+		fi
 		;;
 	*)
 		if ! command -v apt-get >/dev/null 2>&1; then
-			echo "ERROR: Python >= 3.12 required. Install python3.12+, then re-run." >&2
-			exit 1
+			zplatform_fail "Python >= 3.12 required and apt-get was not found." "Install python3.12+ (and python3-venv), then re-run:"$'\n'"  ./scripts/sh/setup-zephyr.sh --ensure"
 		fi
-		sudo apt-get update
-		sudo apt-get install -y --no-install-recommends python3 python3-venv python3-pip
+		if ! sudo apt-get update; then
+			zplatform_fail "apt-get update failed." "Fix apt, then re-run:"$'\n'"  ./scripts/sh/setup-zephyr.sh --ensure"
+		fi
+		if ! sudo apt-get install -y --no-install-recommends python3 python3-venv python3-pip; then
+			zplatform_fail "apt-get failed to install Python." "Install python3.12+ (and python3-venv), then re-run:"$'\n'"  ./scripts/sh/setup-zephyr.sh --ensure"
+		fi
 		;;
 	esac
 }
@@ -113,7 +120,10 @@ venv_python() {
 
 usage() {
 	cat <<EOF
-Usage: $0 [options]
+Usage:
+  $0 [options]
+
+Create and validate the ZPlatform Zephyr environment.
 
 Options:
   --status           Show environment status
@@ -124,7 +134,26 @@ Options:
   --update           Same as --check-latest (explicit, non-mutating)
   --ensure-probes    Detect/install debug-probe drivers for supported boards
   --board BOARD      Limit --ensure-probes to one board
-  --help             Show this help
+  --runner NAME      Flash/debug runner to validate
+  --no-install-sdk   Do not install a Zephyr SDK automatically
+  --no-install-host  Skip host tool installation during --ensure
+  -h, --help, -Help  Show this help
+
+Examples:
+  ./scripts/sh/setup-zephyr.sh --ensure
+  ./scripts/sh/setup-zephyr.sh --status
+  ./scripts/sh/setup-zephyr.sh --sync
+  ./scripts/sh/setup-zephyr.sh --ensure-probes --board nrf52840dk/nrf52840
+
+No options runs --ensure --status.
+
+Prerequisites:
+  Python >= 3.12 and network access for first-time setup.
+  Default west workspace: ~/zephyrproject (override ZPLATFORM_WEST_WORKSPACE).
+
+Related:
+  docs/environment.md
+  scripts/README.md
 EOF
 }
 
@@ -134,34 +163,31 @@ if [[ $# -eq 0 ]]; then
 fi
 
 need_install=0
-only_status=1
-for a in "${ARGS[@]}"; do
+i=0
+while [[ $i -lt ${#ARGS[@]} ]]; do
+	a="${ARGS[$i]}"
 	case "${a}" in
-	-h|--help)
+	-h|--help|-Help)
 		usage
 		exit 0
 		;;
 	--ensure|--sync|--ensure-probes)
 		need_install=1
-		only_status=0
 		;;
-	--status|--sync-manifest|--check-latest|--update|--board)
+	--status|--sync-manifest|--check-latest|--update|--no-install-sdk|--no-install-host|--install-sdk|--print-env|--print-env-cmd|--banner|--require-flash-tools|--install-probe-drivers)
+		;;
+	--board|--runner|--application|--config-name|--write-fingerprint|--print-layout)
+		if [[ $((i + 1)) -ge ${#ARGS[@]} || "${ARGS[$((i + 1))]}" == -* ]]; then
+			zplatform_usage_error "${a} requires a value" "$0"
+		fi
+		i=$((i + 2))
+		continue
 		;;
 	*)
-		only_status=0
+		zplatform_usage_error "unknown option: ${a}" "$0"
 		;;
 	esac
-done
-
-if [[ "${#ARGS[@]}" -eq 0 ]]; then
-	need_install=1
-fi
-# Default invocation is rewritten to --ensure --status above when argc=0,
-# but ARGS is already rewritten before the loop. Detect ensure in ARGS.
-for a in "${ARGS[@]}"; do
-	if [[ "${a}" == "--ensure" || "${a}" == "--sync" || "${a}" == "--ensure-probes" ]]; then
-		need_install=1
-	fi
+	i=$((i + 1))
 done
 
 refresh_windows_path
@@ -174,14 +200,10 @@ elif PY="$(find_python)"; then
 elif [[ "${need_install}" -eq 1 ]]; then
 	install_host_python
 	if ! PY="$(find_python)"; then
-		echo "ERROR: Python >= 3.12 is still missing after install." >&2
-		echo "Open a new terminal so PATH updates apply, then re-run setup-zephyr." >&2
-		exit 1
+		zplatform_fail "Python >= 3.12 is still missing after install." "Open a new terminal so PATH updates apply, then re-run:"$'\n'"  ./scripts/sh/setup-zephyr.sh --ensure"
 	fi
 else
-	echo "ERROR: Python >= 3.12 required to bootstrap ZPlatform environment." >&2
-	echo "Run setup-zephyr --ensure to install host prerequisites." >&2
-	exit 1
+	zplatform_fail "Python >= 3.12 required to bootstrap ZPlatform environment." "Install host prerequisites:"$'\n'"  ./scripts/sh/setup-zephyr.sh --ensure"
 fi
 
 if [[ "${PY}" == "py -3.12" ]]; then

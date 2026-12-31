@@ -133,6 +133,10 @@ hwinfo). Demo/sample features live in the app `prj.conf`.
   → sources samples/gpio/
   → build/stm3210e_eval/sample/gpio/default/
 
+./scripts/ps1/build.ps1 demo -Board nrf52840dk/nrf52840
+  → sources demo/nrf52840dk/nrf52840/
+  → build/nrf52840dk/nrf52840/demo/default/
+
 ./scripts/ps1/build.ps1 demo -Board stm3210e_eval -Mcuboot
   → build/stm3210e_eval/demo/mcuboot/
 ```

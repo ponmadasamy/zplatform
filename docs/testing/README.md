@@ -14,7 +14,8 @@ tests/
     └── dummy/         # placeholder test suite
 ```
 
-The platform smoke suite is allowed on `stm3210e_eval`, `lp_cc2652rb`, and `native_sim`.
+The platform smoke suite is allowed on `stm3210e_eval`, `lp_cc2652rb`,
+`nrf52840dk/nrf52840`, and `native_sim`.
 The display suite requires the `zephyr,display` chosen node and is allowed on
 `stm3210e_eval`. The dummy suite is a Twister-discovery placeholder, not a
 driver validation suite. Sample applications and the demo are not part of
@@ -31,8 +32,9 @@ these `tests/` runs.
 
 On Windows, use the matching `scripts/ps1/test.ps1` or
 `scripts/cmd/test.cmd` entry point. A focus argument is a path under `tests/`.
-Default board mode builds for `stm3210e_eval` only; pass `--board lp_cc2652rb`
-for the TI LaunchPad. `--native` selects `native_sim`. The script adds
+Default board mode builds for `stm3210e_eval`; pass `--board lp_cc2652rb` for
+the TI LaunchPad or `--board nrf52840dk/nrf52840` for the Nordic DK.
+`--native` selects `native_sim`. The script adds
 `--build-only` in board mode, so it does not execute tests on hardware.
 
 ## Result honesty

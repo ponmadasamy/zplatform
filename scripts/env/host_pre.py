@@ -85,8 +85,10 @@ def warn(msg: str) -> None:
     print(f"WARNING: {msg}", file=sys.stderr)
 
 
-def die(msg: str, code: int = 1) -> None:
+def die(msg: str, code: int = 1, hint: str = "") -> None:
     print(f"ERROR: {msg}", file=sys.stderr)
+    if hint:
+        print(f"Next: {hint}", file=sys.stderr)
     raise SystemExit(code)
 
 
@@ -247,7 +249,10 @@ def winget_available() -> bool:
 def install_winget(package_id: str) -> None:
     winget = which("winget")
     if not winget:
-        die("winget not found — cannot install host packages automatically")
+        die(
+            "winget not found - cannot install host packages automatically",
+            hint="Install App Installer (winget) or install the missing tools manually, then re-run setup-zephyr --ensure.",
+        )
     cmd = [
         winget,
         "install",
@@ -321,9 +326,8 @@ def ensure_windows_packages(required: Iterable[str]) -> None:
         return
     if not winget_available():
         die(
-            "Missing host tools: "
-            + ", ".join(missing)
-            + ". Install winget or the Zephyr Windows dependencies, then re-run setup."
+            "Missing host tools: " + ", ".join(missing),
+            hint="Install winget or the Zephyr Windows dependencies manually, then re-run setup-zephyr --ensure.",
         )
     info("Installing missing host tools via winget: " + ", ".join(missing))
     id_by_name = dict(WINGET_PACKAGES)
@@ -356,9 +360,8 @@ def ensure_linux_packages() -> None:
     apt = which("apt-get")
     if not apt:
         die(
-            "Missing host tools ("
-            + ", ".join(missing_bins or ["python3"])
-            + "). Install Zephyr Linux dependencies, then re-run setup."
+            "Missing host tools (" + ", ".join(missing_bins or ["python3"]) + ")",
+            hint="Install Zephyr Linux dependencies (git cmake ninja-build gperf device-tree-compiler python3), then re-run setup-zephyr --ensure.",
         )
     info("Installing missing host tools via apt-get")
     run_visible(["sudo", apt, "update"], check=False)
@@ -372,9 +375,8 @@ def ensure_macos_packages() -> None:
     brew = which("brew")
     if not brew:
         die(
-            "Missing host tools ("
-            + ", ".join(missing or ["python3"])
-            + "). Install Homebrew and Zephyr macOS dependencies, then re-run setup."
+            "Missing host tools (" + ", ".join(missing or ["python3"]) + ")",
+            hint="Install Homebrew and Zephyr macOS dependencies, then re-run setup-zephyr --ensure.",
         )
     info("Installing missing host tools via brew")
     run_visible([brew, "install", *BREW_PACKAGES], check=False)
@@ -398,8 +400,8 @@ def ensure_host_python_installed(min_version: str = "3.12") -> str:
     found = find_host_python(min_version)
     if not found:
         die(
-            f"Python >= {min_version} is still missing after host setup. "
-            "Open a new terminal so PATH updates apply, then re-run setup-zephyr."
+            f"Python >= {min_version} is still missing after host setup.",
+            hint="Open a new terminal so PATH updates apply, then re-run setup-zephyr --ensure.",
         )
     return found
 
@@ -415,30 +417,38 @@ def ensure_host_tools(*, install: bool = True) -> None:
         if not missing:
             return
         if not install:
-            die("Missing host tools: " + ", ".join(missing))
+            die(
+                "Missing host tools: " + ", ".join(missing),
+                hint="Install the missing tools or re-run setup-zephyr --ensure.",
+            )
         ensure_windows_packages(required)
     elif system == "Darwin":
         missing = [name for name in required if not tool_present(name)]
         if not missing:
             return
         if not install:
-            die("Missing host tools: " + ", ".join(missing))
+            die(
+                "Missing host tools: " + ", ".join(missing),
+                hint="Install the missing tools or re-run setup-zephyr --ensure.",
+            )
         ensure_macos_packages()
     else:
         missing = [name for name in required if not tool_present(name)]
         if not missing:
             return
         if not install:
-            die("Missing host tools: " + ", ".join(missing))
+            die(
+                "Missing host tools: " + ", ".join(missing),
+                hint="Install the missing tools or re-run setup-zephyr --ensure.",
+            )
         ensure_linux_packages()
 
     refresh_windows_path()
     still = [name for name in required if not tool_present(name)]
     if still:
         die(
-            "Host tools still missing after install: "
-            + ", ".join(still)
-            + ". Open a new terminal so PATH updates apply, then re-run setup-zephyr."
+            "Host tools still missing after install: " + ", ".join(still),
+            hint="Open a new terminal so PATH updates apply, then re-run setup-zephyr --ensure.",
         )
 
 

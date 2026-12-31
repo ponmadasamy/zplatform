@@ -12,6 +12,53 @@ $script:ZPlatformEnvPy = Join-Path $script:ZPlatformRoot "scripts\env\zplatform_
 
 function Get-ZPlatformRoot { return $script:ZPlatformRoot }
 
+function Write-ZPlatformMessage {
+    param([string]$Prefix, [string]$Message)
+    $lines = @($Message -split "`r?`n")
+    [Console]::Error.WriteLine("${Prefix}: $($lines[0])")
+    for ($i = 1; $i -lt $lines.Count; $i++) {
+        [Console]::Error.WriteLine($lines[$i])
+    }
+}
+
+# Shared failure output: ERROR + optional actionable Next step.
+function Fail-ZPlatform {
+    param(
+        [Parameter(Mandatory = $true)][string]$Message,
+        [string]$Next,
+        [int]$Code = 1
+    )
+    Write-ZPlatformMessage -Prefix "ERROR" -Message $Message
+    if ($Next) { Write-ZPlatformMessage -Prefix "Next" -Message $Next }
+    exit $Code
+}
+
+# Usage errors exit 2 and point at the script's own help.
+function Fail-ZPlatformUsage {
+    param(
+        [Parameter(Mandatory = $true)][string]$Message,
+        [Parameter(Mandatory = $true)][string]$HelpCommand
+    )
+    Fail-ZPlatform -Message $Message -Next "Run: $HelpCommand --help" -Code 2
+}
+
+function Get-ZPlatformBuildHint {
+    param([string]$Board, [string]$Kind, [string]$Name, [string]$Config = "default")
+    if ($Config -eq "profile") {
+        if ($Kind -eq "sample") { return ".\scripts\ps1\profile.ps1 sample $Name -Board $Board" }
+        return ".\scripts\ps1\profile.ps1 demo -Board $Board"
+    }
+    $parts = @(".\scripts\ps1\build.ps1", $Kind)
+    if ($Kind -eq "sample" -and $Name) { $parts += $Name }
+    $parts += @("-Board", $Board)
+    switch ($Config) {
+        "debug" { $parts += "-DebugBuild" }
+        "release" { $parts += "-Release" }
+        "mcuboot" { $parts += "-Mcuboot" }
+    }
+    return ($parts -join " ")
+}
+
 function Get-ZPlatformBoardDir {
     param([Parameter(Mandatory = $true)][string]$Board)
     $boardsRoot = Join-Path $script:ZPlatformRoot "boards"
@@ -25,13 +72,17 @@ function Get-ZPlatformBoardDir {
 
 function Get-ZPlatformVenvPython {
     $p = Join-Path $script:ZPlatformRoot ".venv\Scripts\python.exe"
-    if (-not (Test-Path $p)) { throw "Missing $p - run: .\scripts\ps1\setup-zephyr.ps1 first" }
+    if (-not (Test-Path $p)) {
+        Fail-ZPlatform "Missing $p" -Next "Create the environment first:`n  .\scripts\ps1\setup-zephyr.ps1 -Ensure"
+    }
     return $p
 }
 
 function Get-ZPlatformVenvWest {
     $p = Join-Path $script:ZPlatformRoot ".venv\Scripts\west.exe"
-    if (-not (Test-Path $p)) { throw "Missing $p - run: .\scripts\ps1\setup-zephyr.ps1 first" }
+    if (-not (Test-Path $p)) {
+        Fail-ZPlatform "Missing $p" -Next "Create the environment first:`n  .\scripts\ps1\setup-zephyr.ps1 -Ensure"
+    }
     return $p
 }
 
@@ -49,7 +100,9 @@ function Initialize-ZPlatformEnv {
     $py = Get-ZPlatformVenvPython
     # stdout is JSON only; ensure chatter goes to stderr
     $json = & $py $script:ZPlatformEnvPy --ensure --print-env
-    if ($LASTEXITCODE -ne 0) { throw "environment ensure failed ($LASTEXITCODE)" }
+    if ($LASTEXITCODE -ne 0) {
+        Fail-ZPlatform "environment ensure failed ($LASTEXITCODE)" -Next "Inspect the environment, then retry:`n  .\scripts\ps1\setup-zephyr.ps1 -Status`n  .\scripts\ps1\setup-zephyr.ps1 -Ensure"
+    }
     $data = ($json | Out-String).Trim() | ConvertFrom-Json
 
     $env:ZEPHYR_BASE = $data.ZEPHYR_BASE
@@ -64,7 +117,7 @@ function Initialize-ZPlatformEnv {
     $env:ZPLATFORM_ENV_READY = "1"
 
     if (-not (Test-Path $env:ZEPHYR_BASE)) {
-        throw "ZEPHYR_BASE not established by environment manager"
+        Fail-ZPlatform "ZEPHYR_BASE not established by environment manager" -Next "Repair the workspace first:`n  .\scripts\ps1\setup-zephyr.ps1 -Ensure`n  .\scripts\ps1\setup-zephyr.ps1 -Status"
     }
 }
 
@@ -80,19 +133,37 @@ function Resolve-ZPlatformApp {
             if (-not $Board) { $Board = $script:ZPlatformDefaultBoard }
             $path = Join-Path $root "demo\$Board"
             if (-not (Test-Path -LiteralPath $path)) {
-                throw "no demo for board '$Board' (expected $path)"
+                $boards = @(Get-ChildItem -LiteralPath (Join-Path $root "demo") -Recurse -Filter CMakeLists.txt -File -ErrorAction SilentlyContinue |
+                    ForEach-Object { $_.Directory.FullName.Substring((Join-Path $root "demo").Length + 1).Replace('\', '/') } |
+                    Sort-Object)
+                if ($boards.Count) {
+                    $next = "Available boards: $($boards -join ', ')`n  .\scripts\ps1\build.ps1 demo -Board $($boards[0])"
+                } else {
+                    $next = "See docs/boards/ for supported boards."
+                }
+                Fail-ZPlatform "no demo for board '$Board' (expected $path)" -Next $next
             }
             return @{ Kind = "demo"; Name = "demo"; Path = $path; Board = $Board }
         }
         "sample" {
-            if (-not $Name) { throw "sample name required" }
-            return @{ Kind = "sample"; Name = $Name; Path = Join-Path $root "samples\$Name" }
+            if (-not $Name) {
+                Fail-ZPlatform "sample name required" -Next "Pass a sample name, e.g. sample gpio`n  Run this script with -Help for usage."
+            }
+            $path = Join-Path $root "samples\$Name"
+            if (-not (Test-Path -LiteralPath $path)) {
+                $samples = @(Get-ChildItem -LiteralPath (Join-Path $root "samples") -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.Name } | Sort-Object)
+                $list = if ($samples.Count) { "Available samples: $($samples -join ', ')" } else { "See samples/ for available samples." }
+                Fail-ZPlatform "sample '$Name' not found (expected $path)" -Next "$list`n  Run this script with -Help for usage."
+            }
+            return @{ Kind = "sample"; Name = $Name; Path = $path }
         }
         "boot" {
             if (-not $Name) { $Name = "mcuboot" }
             return @{ Kind = "boot"; Name = $Name; Path = $null; Board = $Board }
         }
-        default { throw "unknown kind $Kind" }
+        default {
+            Fail-ZPlatform "unknown kind '$Kind' (expected demo or sample)" -Next "Run this script with -Help for usage."
+        }
     }
 }
 
@@ -113,14 +184,18 @@ function Get-ZPlatformBuildDir {
             return Join-Path $root "build\$Board\demo\$Config"
         }
         "sample" {
-            if (-not $Name) { throw "sample name required for build dir" }
+            if (-not $Name) {
+                Fail-ZPlatform "sample name required for build dir" -Next "Pass a sample name, e.g. sample gpio`n  Run this script with -Help for usage."
+            }
             return Join-Path $root "build\$Board\sample\$Name\$Config"
         }
         "boot" {
             if (-not $Name) { $Name = "mcuboot" }
             return Join-Path $root "build\$Board\boot\$Name\$Config"
         }
-        default { throw "unknown kind '$Kind' for build dir" }
+        default {
+            Fail-ZPlatform "unknown kind '$Kind' for build dir (expected demo, sample, or boot)" -Next "Run this script with -Help for usage."
+        }
     }
 }
 
@@ -134,7 +209,9 @@ function Get-ZPlatformAppParentDir {
             if (-not $Name) { $Name = "mcuboot" }
             return Join-Path $root "build\$Board\boot\$Name"
         }
-        default { throw "unknown kind '$Kind'" }
+        default {
+            Fail-ZPlatform "unknown kind '$Kind' (expected demo, sample, or boot)" -Next "Run this script with -Help for usage."
+        }
     }
 }
 
@@ -192,7 +269,9 @@ function Remove-ZPlatformBuild {
         return $script:__zp_removed
     }
 
-    if (-not $Board) { throw "Board required unless -All" }
+    if (-not $Board) {
+        Fail-ZPlatform "Board required unless -All" -Next "Pass -Board BOARD or -All`n  Run this script with -Help for usage."
+    }
 
     if (-not $Kind) {
         Remove-One (Join-Path $buildRoot $Board)
@@ -227,7 +306,8 @@ function Resolve-ZPlatformBuildDir {
         if (-not (Test-Path (Join-Path $dir "zephyr"))) {
             $avail = @(Get-ZPlatformAvailableConfigs -Board $Board -Kind $Kind -Name $Name)
             $hint = if ($avail.Count) { "available: $($avail -join ', ')" } else { "none built yet" }
-            throw "no build at $dir ($hint)"
+            $buildCmd = Get-ZPlatformBuildHint -Board $Board -Kind $Kind -Name $Name -Config $Config
+            Fail-ZPlatform "no build at $dir ($hint)" -Next "Build it first:`n  $buildCmd"
         }
         return @{ Board = $Board; Kind = $Kind; Name = $Name; Config = $Config; BuildDir = $dir }
     }
@@ -244,7 +324,8 @@ function Resolve-ZPlatformBuildDir {
 
     $avail = @(Get-ZPlatformAvailableConfigs -Board $Board -Kind $Kind -Name $Name)
     if ($avail.Count -eq 0) {
-        throw "no builds for $Kind/$Name on $Board - run build first"
+        $buildCmd = Get-ZPlatformBuildHint -Board $Board -Kind $Kind -Name $Name -Config "default"
+        Fail-ZPlatform "no builds for $Kind/$Name on $Board" -Next "Build it first:`n  $buildCmd"
     }
     if ($avail.Count -eq 1) {
         $c = [string]$avail[0]
@@ -259,7 +340,7 @@ function Resolve-ZPlatformBuildDir {
             BuildDir = (Get-ZPlatformBuildDir -Board $Board -Kind $Kind -Name $Name -Config "default")
         }
     }
-    throw "multiple configs for $Kind/$Name on $Board ($($avail -join ', ')) - pass -Config"
+    Fail-ZPlatform "multiple configs for $Kind/$Name on $Board ($($avail -join ', '))" -Next "Pass -Config CONFIG (available: $($avail -join ', '))"
 }
 
 function Read-ZPlatformLastBuild {
@@ -300,7 +381,17 @@ function Invoke-ZPlatformWest {
     Push-Location $script:ZPlatformRoot
     try {
         & (Get-ZPlatformVenvWest) @WestArgs
-        if ($LASTEXITCODE -ne 0) { throw "west failed with exit $LASTEXITCODE" }
+        if ($LASTEXITCODE -ne 0) {
+            $verb = if ($WestArgs.Count -gt 0) { [string]$WestArgs[0] } else { "command" }
+            $hint = switch ($verb) {
+                "build" { "Fix the compiler/CMake error shown above, then re-run the build.`n  .\scripts\ps1\setup-zephyr.ps1 -Status" }
+                "flash" { "Check the board/probe connection, then retry flash.`n  .\scripts\ps1\setup-zephyr.ps1 -EnsureProbes" }
+                "debug" { "Check the board/probe connection and runner, then retry debug (e.g. -Runner jlink).`n  .\scripts\ps1\setup-zephyr.ps1 -EnsureProbes" }
+                "twister" { "Check the test path/board and that the repo and west workspace are on the same drive." }
+                default { "Inspect the west output above, then retry.`n  .\scripts\ps1\setup-zephyr.ps1 -Status" }
+            }
+            Fail-ZPlatform "west $verb failed with exit $LASTEXITCODE" -Next $hint
+        }
     } finally {
         Pop-Location
     }

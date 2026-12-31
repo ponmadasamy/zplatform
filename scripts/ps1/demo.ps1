@@ -24,15 +24,19 @@ param(
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\common.ps1"
 
+$HelpCmd = ".\scripts\ps1\demo.ps1"
+
 if ($Help) {
     Write-Host @"
 Usage:
   .\scripts\ps1\demo.ps1 [-Board BOARD] [-Build] [-Flash] [-DebugSession]
                          [-Clean|-CleanAll] [-DebugBuild|-Release]
 
-Standalone per-board demo (demo/<board>/), whole-flash link - not MCUboot.
+Build, flash, or debug the standalone per-board demo (demo/<board>/),
+whole-flash link - not MCUboot.
 
-  -Board BOARD      Target (default: stm3210e_eval). Must have demo/<board>/.
+Options:
+  -Board BOARD      Target (default: $($script:ZPlatformDefaultBoard)). Must have demo/<board>/.
   -Build            Build demo (default if no -Flash/-DebugSession given)
   -Flash            Flash this demo config (builds first if tree missing)
   -DebugSession     Attach debugger to this demo ELF
@@ -40,24 +44,35 @@ Standalone per-board demo (demo/<board>/), whole-flash link - not MCUboot.
   -CleanAll         Before build: remove entire build/<board>/
   -DebugBuild       Build config=debug
   -Release          Build config=release
+  -Help             Show this help
+
+Examples:
+  .\scripts\ps1\demo.ps1 -Board stm3210e_eval -Clean
+  .\scripts\ps1\demo.ps1 -Board stm3210e_eval -Build -Flash
+  .\scripts\ps1\demo.ps1 -Board nrf52840dk/nrf52840 -Flash
+  .\scripts\ps1\demo.ps1 -Flash
+
+Prerequisites:
+  Run .\scripts\ps1\setup-zephyr.ps1 -Ensure once per machine/checkout.
+  Flash/debug need a connected board and debug probe.
 
 Standalone clean (no build):
   .\scripts\ps1\clean.ps1 demo -Board BOARD -Config default
   .\scripts\ps1\clean.ps1 -Board BOARD
   .\scripts\ps1\clean.ps1 -All
 
-Examples:
-  .\scripts\ps1\demo.ps1 -Board stm3210e_eval -Clean
-  .\scripts\ps1\demo.ps1 -Board stm3210e_eval -Build -Flash
-  .\scripts\ps1\demo.ps1 -Flash
-
-MCUboot / upgrade flow: .\scripts\ps1\mcuboot_demo.ps1 -Help
+Related:
+  .\scripts\ps1\build.ps1 -Help
+  .\scripts\ps1\flash.ps1 -Help
+  .\scripts\ps1\debug.ps1 -Help
+  .\scripts\ps1\mcuboot_demo.ps1 -Help
+  docs/boards/
 "@
     exit 0
 }
 
 if (-not $Board) { $Board = $script:ZPlatformDefaultBoard }
-if ($Clean -and $CleanAll) { throw "use only one of -Clean or -CleanAll" }
+if ($Clean -and $CleanAll) { Fail-ZPlatformUsage "use only one of -Clean or -CleanAll" $HelpCmd }
 
 # Default action: build
 if (-not $Build -and -not $Flash -and -not $DebugSession) {
@@ -68,7 +83,7 @@ $cfg = "default"
 if ($DebugBuild) { $cfg = "debug" }
 if ($Release) { $cfg = "release" }
 if ($DebugBuild -and $Release) {
-    throw "use only one of -DebugBuild or -Release"
+    Fail-ZPlatformUsage "use only one of -DebugBuild or -Release" $HelpCmd
 }
 
 # Ensure demo exists for board

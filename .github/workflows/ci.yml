@@ -44,11 +44,23 @@ jobs:
           ./scripts/sh/build.sh demo --board lp_cc2652rb
           ./scripts/sh/build.sh sample ieee802154 --board lp_cc2652rb
 
+      - name: Build nRF52840-DK
+        run: |
+          ./scripts/sh/build.sh sample board_bringup --board nrf52840dk/nrf52840
+          ./scripts/sh/build.sh sample gpio --board nrf52840dk/nrf52840
+          ./scripts/sh/build.sh sample adc --board nrf52840dk/nrf52840
+          ./scripts/sh/build.sh sample pwm --board nrf52840dk/nrf52840
+          ./scripts/sh/build.sh sample ieee802154_peer --board nrf52840dk/nrf52840
+          ./scripts/sh/build.sh demo --board nrf52840dk/nrf52840
+
       - name: Twister smoke (STM3210E-EVAL)
         run: ./scripts/sh/test.sh platform/smoke --board stm3210e_eval
 
       - name: Twister smoke (LP-CC2652RB)
         run: ./scripts/sh/test.sh platform/smoke --board lp_cc2652rb
+
+      - name: Twister smoke (nRF52840-DK)
+        run: ./scripts/sh/test.sh platform/smoke --board nrf52840dk/nrf52840
 
       - name: Upload environment fingerprints
         uses: actions/upload-artifact@v4

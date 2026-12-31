@@ -21,6 +21,8 @@ param(
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\common.ps1"
 
+$HelpCmd = ".\scripts\ps1\clean.ps1"
+
 if ($Help) {
     Write-Host @"
 Usage:
@@ -30,22 +32,39 @@ Usage:
   .\scripts\ps1\clean.ps1 sample <name> [-Board BOARD] [-Config CFG]
   .\scripts\ps1\clean.ps1 boot [mcuboot] [-Board BOARD] [-Config CFG]
 
-Scopes:
+Remove ZPlatform build outputs.
+
+Options:
   -All                 Delete everything under build/ (all boards, twister, last-build)
-  -Board BOARD         Delete build/<board>/ only
+  -Board BOARD         Delete build/<board>/ only (default board: $($script:ZPlatformDefaultBoard))
   kind [-Config CFG]   Targeted: one config, or all configs for that app if -Config omitted
+  -Help                Show this help
+
+Examples:
+  .\scripts\ps1\clean.ps1 -All
+  .\scripts\ps1\clean.ps1 -Board stm3210e_eval
+  .\scripts\ps1\clean.ps1 demo -Board nrf52840dk/nrf52840 -Config default
+  .\scripts\ps1\clean.ps1 sample gpio -Board stm3210e_eval
 
 Before-build clean (same as targeted on the tree about to build):
   .\scripts\ps1\build.ps1 demo -Board BOARD -Clean
   .\scripts\ps1\demo.ps1 -Board BOARD -Clean
   .\scripts\ps1\mcuboot_demo.ps1 -Board BOARD -Clean
+
+Prerequisites:
+  None. Clean only removes files under build/.
+
+Related:
+  .\scripts\ps1\build.ps1 -Help
+  .\scripts\ps1\flash.ps1 -Help
+  .\scripts\ps1\debug.ps1 -Help
 "@
     exit 0
 }
 
 if ($All) {
     if ($Kind -or $Board -or $Config) {
-        throw "-All cannot be combined with -Board / kind / -Config"
+        Fail-ZPlatformUsage "-All cannot be combined with -Board / kind / -Config" $HelpCmd
     }
     $n = Remove-ZPlatformBuild -All
     Write-Host "Cleaned $($n.Count) item(s) (all)."
@@ -65,12 +84,16 @@ switch ($Kind) {
         if (-not $Name) { $Name = "demo" }
     }
     "sample" {
-        if (-not $Name) { throw "sample name required" }
+        if (-not $Name) {
+            Fail-ZPlatformUsage "sample name required (e.g. sample gpio)" $HelpCmd
+        }
     }
     "boot" {
         if (-not $Name) { $Name = "mcuboot" }
     }
-    default { throw "unknown kind '$Kind' (demo|sample|boot)" }
+    default {
+        Fail-ZPlatformUsage "unknown kind '$Kind' (expected demo|sample|boot)" $HelpCmd
+    }
 }
 
 $n = Remove-ZPlatformBuild -Board $Board -Kind $Kind -Name $Name -Config $Config

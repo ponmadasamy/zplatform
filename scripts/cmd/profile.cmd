@@ -15,13 +15,15 @@ set "KIND=demo"
 set "NAME="
 set "BOARD=%ZPLATFORM_DEFAULT_BOARD%"
 
-if /i "%~1"=="--help" goto usage
-if /i "%~1"=="-h" goto usage
+if /i "%~1"=="--help" goto help
+if /i "%~1"=="-h" goto help
+if /i "%~1"=="-Help" goto help
 
 set "FIRST=%~1"
 if "%FIRST%"=="" goto parse
 if /i "%FIRST:~0,2%"=="--" goto parse
 set "KIND=%FIRST%"
+if /i not "%KIND%"=="demo" if /i not "%KIND%"=="sample" goto unknown_kind
 shift
 if /i not "%KIND%"=="sample" goto parse
 if "%~1"=="" goto sample_name_required
@@ -33,12 +35,18 @@ shift
 :parse
 if "%~1"=="" goto after_parse
 if /i "%~1"=="--board" (
+  if "%~2"=="" (
+    echo ERROR: --board requires a board name 1>&2
+    goto usage_error
+  )
   set "BOARD=%~2"
   shift
   shift
   goto parse
 )
-if /i "%~1"=="--help" goto usage
+if /i "%~1"=="--help" goto help
+if /i "%~1"=="-h" goto help
+if /i "%~1"=="-Help" goto help
 echo ERROR: unknown option %~1 1>&2
 goto usage_error
 
@@ -62,6 +70,7 @@ set "WEST_CMDLINE=build !CMAKE_ARGS!"
 call "%ZP_CMD%common.cmd" west
 if errorlevel 1 (
   echo ERROR: west build failed 1>&2
+  echo Next: Fix the compiler/CMake error shown above, then re-run the build. 1>&2
   exit /b 1
 )
 
@@ -69,14 +78,36 @@ call "%ZP_CMD%common.cmd" write_last_build "%BOARD%" "%APP_NAME%" "%BUILD_DIR%" 
 echo Profiling build ready: %BUILD_DIR%
 exit /b 0
 
-:usage
-echo Usage: scripts\cmd\profile.cmd [demo^|sample NAME] [--board BOARD]
-exit /b 0
-
-:usage_error
-echo Usage: scripts\cmd\profile.cmd [demo^|sample NAME] [--board BOARD]
-exit /b 1
+:unknown_kind
+echo ERROR: unknown kind "%KIND%" ^(expected demo or sample^) 1>&2
+goto usage_error
 
 :sample_name_required
-echo ERROR: sample name required 1>&2
-exit /b 1
+echo ERROR: sample name required ^(e.g. sample gpio^) 1>&2
+goto usage_error
+
+:usage_error
+echo Run: scripts\cmd\profile.cmd --help 1>&2
+exit /b 2
+
+:help
+echo Usage: scripts\cmd\profile.cmd [demo^|sample NAME] [--board BOARD]
+echo.
+echo Build with profiling configuration ^(config=profile^) and thread/runtime stats.
+echo.
+echo Options:
+echo   --board BOARD   Target board ^(default: %ZPLATFORM_DEFAULT_BOARD%^)
+echo   -h, --help      Show this help
+echo.
+echo Examples:
+echo   scripts\cmd\profile.cmd demo --board stm3210e_eval
+echo   scripts\cmd\profile.cmd sample gpio --board nrf52840dk/nrf52840
+echo.
+echo Prerequisites:
+echo   Run scripts\cmd\setup-zephyr.cmd --ensure once per machine/checkout.
+echo.
+echo Related:
+echo   scripts\cmd\build.cmd --help
+echo   scripts\cmd\flash.cmd --help
+echo   scripts\cmd\debug.cmd --help
+exit /b 0
