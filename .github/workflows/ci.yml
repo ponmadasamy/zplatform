@@ -43,6 +43,7 @@ jobs:
           ./scripts/sh/build.sh sample board_bringup --board lp_cc2652rb
           ./scripts/sh/build.sh demo --board lp_cc2652rb
           ./scripts/sh/build.sh sample ieee802154 --board lp_cc2652rb
+          ./scripts/sh/build.sh sample spi_flash --board lp_cc2652rb
 
       - name: Build nRF52840-DK
         run: |
