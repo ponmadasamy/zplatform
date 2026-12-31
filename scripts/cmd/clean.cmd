@@ -24,21 +24,24 @@ set "KIND="
 set "NAME="
 set "CFG="
 
-if /i "%~1"=="--all" (
-  set "ALL=1"
-  shift
-  if not "%~1"=="" (
-    echo ERROR: --all cannot be combined with --board / kind / --config 1>&2
-    goto usage_error
-  )
-  goto do_all
-)
+if /i "%~1"=="--all" goto take_all
 if /i "%~1"=="--board" goto take_board_only
 if /i "%~1"=="demo" goto take_demo
 if /i "%~1"=="sample" goto take_sample
 if /i "%~1"=="boot" goto take_boot
 echo ERROR: unknown argument %~1 1>&2
 goto usage_error
+
+:take_all
+set "ALL=1"
+shift
+rem After SHIFT, check the remaining argument outside the --all block so %1
+rem reflects the post-shift value (CMD does not update %1 inside parentheses).
+if not "%~1"=="" (
+  echo ERROR: --all cannot be combined with --board / kind / --config 1>&2
+  goto usage_error
+)
+goto do_all
 
 :take_board_only
 set "BOARD=%~2"
@@ -86,29 +89,32 @@ goto parse
 if "%~1"=="" goto after_kind
 rem Check %~2 BEFORE shifting to avoid --all regression
 if /i "%~1"=="--board" (
-  if not defined BOARD (
+  rem Validate %2 before assigning; BOARD is still empty on first --board.
+  if "%~2"=="" (
+    echo ERROR: --board requires a board name 1>&2
+    goto usage_error
+  )
+  set "NEXTARG=%~2"
+  if /i "!NEXTARG:~0,2!"=="--" (
     echo ERROR: --board requires a board name 1>&2
     goto usage_error
   )
   set "BOARD=%~2"
-  if /i "!BOARD:~0,2!"=="--" (
-    echo ERROR: --board requires a board name 1>&2
-    goto usage_error
-  )
   shift
   shift
   goto parse
 )
 if /i "%~1"=="--config" (
-  if not defined CFG (
+  if "%~2"=="" (
+    echo ERROR: --config requires a config name 1>&2
+    goto usage_error
+  )
+  set "NEXTARG=%~2"
+  if /i "!NEXTARG:~0,2!"=="--" (
     echo ERROR: --config requires a config name 1>&2
     goto usage_error
   )
   set "CFG=%~2"
-  if /i "!CFG:~0,2!"=="--" (
-    echo ERROR: --config requires a config name 1>&2
-    goto usage_error
-  )
   shift
   shift
   goto parse

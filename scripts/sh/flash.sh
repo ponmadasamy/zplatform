@@ -22,7 +22,7 @@ Options:
   --config CFG     default|debug|release|profile|mcuboot (matching build config)
   --erase          Full chip erase before program
   --runner NAME    Override runner (stm32cubeprogrammer|openocd|jlink|...)
-  -h, --help       Show this help
+  -h, --help, -Help Show this help
 
   No app args: flash the last successful build (build/.zplatform-last-build).
   --config mcuboot flashes slot0 only; use mcuboot_demo.ps1 -Flash for boot+app.
@@ -86,7 +86,7 @@ while [[ $# -gt 0 ]]; do
 		RUNNER="$2"
 		shift 2
 		;;
-	-h|--help)
+	-h|--help|-Help)
 		usage
 		exit 0
 		;;

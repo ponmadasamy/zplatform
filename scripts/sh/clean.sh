@@ -30,7 +30,7 @@ Options:
   --all                 Delete everything under build/ (all boards, twister, last-build)
   --board BOARD         Delete build/<board>/ only (default board: ${ZPLATFORM_DEFAULT_BOARD})
   kind [--config CFG]   Targeted: one config, or all configs for that app
-  -h, --help            Show this help
+  -h, --help, -Help     Show this help
 
 Examples:
   ./scripts/sh/clean.sh --all
@@ -64,7 +64,7 @@ if [[ $# -lt 1 ]]; then
 fi
 
 case "$1" in
--h|--help)
+-h|--help|-Help)
 	usage
 	exit 0
 	;;
@@ -114,7 +114,7 @@ while [[ $# -gt 0 ]]; do
 		CFG="$2"
 		shift 2
 		;;
-	-h|--help) usage; exit 0 ;;
+	-h|--help|-Help) usage; exit 0 ;;
 	*) zplatform_usage_error "unknown option: $1" "$0" ;;
 	esac
 done

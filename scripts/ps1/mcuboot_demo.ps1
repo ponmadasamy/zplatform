@@ -183,6 +183,10 @@ if ($Upgrade -and -not (Test-Path -LiteralPath $signedV2)) {
 
 $cli = 'C:\Program Files\STMicroelectronics\STM32Cube\STM32CubeProgrammer\bin\STM32_Programmer_CLI.exe'
 if (-not (Test-Path $cli)) {
+    $cliCmd = Get-Command STM32_Programmer_CLI.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($cliCmd -and $cliCmd.Source) { $cli = $cliCmd.Source }
+}
+if (-not (Test-Path $cli)) {
     Fail-ZPlatform "STM32_Programmer_CLI not found: $cli" -Next "Install STM32CubeProgrammer (or add STM32_Programmer_CLI.exe to PATH), then retry -Flash."
 }
 

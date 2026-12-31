@@ -244,11 +244,8 @@ if not defined WEST_CMDLINE (
   exit /b 1
 )
 
-# Windows flash fallback for nRF52840 DK: check if J-Link executable is missing from PATH.
-# When J-Link GDB server is not found on PATH, OpenOCD can still be used as an alternative
-# flash mechanism for boards that support it (nRF52840 DK uses J-Link but falls back to
-# OpenOCD when J-Link exe is unavailable). This ensures builds succeed even with minimal
-# SEGGER installation. See ZPlatform PR #13 for discussion.
+rem Invoke the caller-supplied west command. Runner selection lives in the
+rem flash/debug wrappers; this helper does not pick OpenOCD or J-Link.
 
 pushd "%ZPLATFORM_ROOT%"
 "%ZPLATFORM_WEST_EXE%" %WEST_CMDLINE%

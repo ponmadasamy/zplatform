@@ -16,8 +16,11 @@ Pick the folder for your host - no wrappers. Every script supports `-Help` /
 `--help` / `-h`.
 
 Help exits `0`. Usage errors print the problem plus `Run: <script> --help` and
-exit `2`. Runtime failures print `ERROR:` plus an actionable `Next:` step and
-exit `1`.
+exit `2`. Runtime failures from the ZPlatform wrappers print `ERROR:` plus an
+actionable `Next:` step and exit `1`. Host package-manager commands inside
+`setup-zephyr` (winget, Homebrew, apt-get) are routed through that same failure
+path when they fail. Shell wrappers also expand `\n` sequences in `Next:` hints
+into real line breaks.
 
 ## Shell parity
 
@@ -79,6 +82,9 @@ Empty `flash` / `debug` (no app args) uses `build/.zplatform-last-build`.
 --sync / -Sync              west update to locked Zephyr revision
 --sync-manifest             Rewrite west.yml revision from toolchain.yml
 --check-latest / -CheckLatest / -Update
+--no-install-sdk            Do not install a Zephyr SDK automatically
+--no-install-host           Skip host tool installation during --ensure
+--runner NAME               Flash/debug runner to validate
 ```
 
 ```powershell

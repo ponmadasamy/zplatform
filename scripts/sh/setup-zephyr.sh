@@ -78,22 +78,30 @@ install_host_python() {
 		if ! command -v winget >/dev/null 2>&1 && ! command -v winget.exe >/dev/null 2>&1; then
 			zplatform_fail "Python >= 3.12 required and winget was not found." "Install Python 3.12 manually, open a new terminal, then re-run:\n  ./scripts/sh/setup-zephyr.sh --ensure"
 		fi
-		winget.exe install -e --id Python.Python.3.12 --scope user \
-			--accept-package-agreements --accept-source-agreements --disable-interactivity
+		if ! winget.exe install -e --id Python.Python.3.12 --scope user \
+			--accept-package-agreements --accept-source-agreements --disable-interactivity; then
+			zplatform_fail "winget failed to install Python 3.12." "Install Python 3.12 manually, open a new terminal, then re-run:\n  ./scripts/sh/setup-zephyr.sh --ensure"
+		fi
 		refresh_windows_path
 		;;
 	Darwin)
 		if ! command -v brew >/dev/null 2>&1; then
 			zplatform_fail "Python >= 3.12 required and Homebrew was not found." "Install Homebrew + python3, then re-run:\n  ./scripts/sh/setup-zephyr.sh --ensure"
 		fi
-		brew install python3
+		if ! brew install python3; then
+			zplatform_fail "Homebrew failed to install python3." "Install python3 manually, then re-run:\n  ./scripts/sh/setup-zephyr.sh --ensure"
+		fi
 		;;
 	*)
 		if ! command -v apt-get >/dev/null 2>&1; then
 			zplatform_fail "Python >= 3.12 required and apt-get was not found." "Install python3.12+ (and python3-venv), then re-run:\n  ./scripts/sh/setup-zephyr.sh --ensure"
 		fi
-		sudo apt-get update
-		sudo apt-get install -y --no-install-recommends python3 python3-venv python3-pip
+		if ! sudo apt-get update; then
+			zplatform_fail "apt-get update failed." "Fix apt, then re-run:\n  ./scripts/sh/setup-zephyr.sh --ensure"
+		fi
+		if ! sudo apt-get install -y --no-install-recommends python3 python3-venv python3-pip; then
+			zplatform_fail "apt-get failed to install Python." "Install python3.12+ (and python3-venv), then re-run:\n  ./scripts/sh/setup-zephyr.sh --ensure"
+		fi
 		;;
 	esac
 }
@@ -126,7 +134,10 @@ Options:
   --update           Same as --check-latest (explicit, non-mutating)
   --ensure-probes    Detect/install debug-probe drivers for supported boards
   --board BOARD      Limit --ensure-probes to one board
-  -h, --help         Show this help
+  --runner NAME      Flash/debug runner to validate
+  --no-install-sdk   Do not install a Zephyr SDK automatically
+  --no-install-host  Skip host tool installation during --ensure
+  -h, --help, -Help  Show this help
 
 Examples:
   ./scripts/sh/setup-zephyr.sh --ensure
@@ -156,18 +167,18 @@ i=0
 while [[ $i -lt ${#ARGS[@]} ]]; do
 	a="${ARGS[$i]}"
 	case "${a}" in
-	-h|--help)
+	-h|--help|-Help)
 		usage
 		exit 0
 		;;
 	--ensure|--sync|--ensure-probes)
 		need_install=1
 		;;
-	--status|--sync-manifest|--check-latest|--update)
+	--status|--sync-manifest|--check-latest|--update|--no-install-sdk|--no-install-host|--install-sdk|--print-env|--print-env-cmd|--banner|--require-flash-tools|--install-probe-drivers)
 		;;
-	--board)
+	--board|--runner|--application|--config-name|--write-fingerprint|--print-layout)
 		if [[ $((i + 1)) -ge ${#ARGS[@]} || "${ARGS[$((i + 1))]}" == -* ]]; then
-			zplatform_usage_error "--board requires a board name" "$0"
+			zplatform_usage_error "${a} requires a value" "$0"
 		fi
 		i=$((i + 2))
 		continue

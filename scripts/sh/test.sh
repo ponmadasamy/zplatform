@@ -22,7 +22,7 @@ Run Ztest / Twister tests for ZPlatform.
 Options:
   --board BOARD   Target board for build-only runs (default: ${ZPLATFORM_DEFAULT_BOARD})
   --native        Build/run for native_sim instead of hardware board
-  -h, --help      Show this help
+  -h, --help, -Help Show this help
 
 Examples:
   ./scripts/sh/test.sh
@@ -57,7 +57,7 @@ while [[ $# -gt 0 ]]; do
 		BOARD="$2"
 		shift 2
 		;;
-	-h|--help)
+	-h|--help|-Help)
 		usage
 		exit 0
 		;;

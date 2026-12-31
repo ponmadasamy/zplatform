@@ -18,7 +18,7 @@ Build with profiling configuration (config=profile) and thread/runtime stats.
 
 Options:
   --board BOARD   Target board (default: ${ZPLATFORM_DEFAULT_BOARD})
-  -h, --help      Show this help
+  -h, --help, -Help Show this help
 
 Examples:
   ./scripts/sh/profile.sh demo --board stm3210e_eval
@@ -64,7 +64,7 @@ while [[ $# -gt 0 ]]; do
 		BOARD="$2"
 		shift 2
 		;;
-	-h|--help)
+	-h|--help|-Help)
 		usage
 		exit 0
 		;;

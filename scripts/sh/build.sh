@@ -28,7 +28,7 @@ Options:
   --debug          Debug-friendly Kconfig (assertions, thread names)
   --release        Optimize for size/speed
   --mcuboot        Build application image for MCUboot slot0
-  -h, --help       Show this help
+  -h, --help, -Help Show this help
 
 Examples:
   ./scripts/sh/build.sh demo --board stm3210e_eval
@@ -65,7 +65,7 @@ if [[ $# -lt 1 ]]; then
 fi
 
 case "$1" in
--h|--help)
+-h|--help|-Help)
 	usage
 	exit 0
 	;;
@@ -120,7 +120,7 @@ while [[ $# -gt 0 ]]; do
 		CFG="mcuboot"
 		shift
 		;;
-	-h|--help)
+	-h|--help|-Help)
 		usage
 		exit 0
 		;;

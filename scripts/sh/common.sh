@@ -8,12 +8,19 @@ set -euo pipefail
 
 ZPLATFORM_DEFAULT_BOARD="${ZPLATFORM_DEFAULT_BOARD:-stm3210e_eval}"
 
+# Convert caller-supplied \n sequences into real newlines. Keep other
+# backslashes intact so Windows paths in hints are not rewritten by %b.
+zplatform_expand_nl() {
+	local s="${1-}"
+	printf '%s' "${s//\\n/$'\n'}"
+}
+
 # Shared failure output: ERROR + optional actionable Next step.
 zplatform_fail() {
 	local msg="${1:-}" next="${2:-}" code="${3:-1}"
-	printf 'ERROR: %s\n' "${msg}" >&2
+	printf 'ERROR: %s\n' "$(zplatform_expand_nl "${msg}")" >&2
 	if [[ -n "${next}" ]]; then
-		printf 'Next: %s\n' "${next}" >&2
+		printf 'Next: %s\n' "$(zplatform_expand_nl "${next}")" >&2
 	fi
 	exit "${code}"
 }

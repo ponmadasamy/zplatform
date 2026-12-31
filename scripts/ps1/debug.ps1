@@ -83,6 +83,24 @@ function Wait-TcpPort {
     return $false
 }
 
+function Test-TcpPortOpen {
+    param([string]$HostName = "127.0.0.1", [int]$Port = 2331)
+    $client = $null
+    try {
+        $client = [System.Net.Sockets.TcpClient]::new()
+        $iar = $client.BeginConnect($HostName, $Port, $null, $null)
+        if ($iar.AsyncWaitHandle.WaitOne(200) -and $client.Connected) {
+            $client.EndConnect($iar)
+            return $true
+        }
+        return $false
+    } catch {
+        return $false
+    } finally {
+        if ($client) { $client.Close() }
+    }
+}
+
 function Get-RunnerTools {
     param([string]$BuildDir)
     $yaml = Join-Path $BuildDir "zephyr\runners.yaml"
@@ -173,8 +191,11 @@ function Get-JLinkDebugTools {
 
 function Start-JLinkDebugServer {
     param($Tools, [int]$Port = 2331)
-    Get-Process -Name "JLinkGDBServer*" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Milliseconds 300
+    # Do not kill unrelated J-Link sessions. If this port is already taken,
+    # report the conflict instead of stopping every JLinkGDBServer process.
+    if (Test-TcpPortOpen -Port $Port) {
+        Fail-ZPlatform "J-Link GDB port $Port is already in use" -Next "Stop the process that owns port $Port, then retry debug. This script only stops the J-Link server it started."
+    }
 
     function Escape-WinArg([string]$s) {
         if ($s -notmatch '[ \t"]') { return $s }
@@ -348,7 +369,6 @@ if ($Runner -and $Runner -in @("jlink", "jlinkexe") -and $Batch) {
         if ($jlinkProc -and -not $jlinkProc.HasExited) {
             Stop-Process -Id $jlinkProc.Id -Force -ErrorAction SilentlyContinue
         }
-        Get-Process -Name "JLinkGDBServer*" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     }
     exit 0
 }

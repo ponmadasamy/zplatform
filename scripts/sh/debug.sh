@@ -21,7 +21,7 @@ Options:
   --board BOARD    Target board (default: ${ZPLATFORM_DEFAULT_BOARD})
   --config CFG     default|debug|release|profile|mcuboot (same config you built)
   --runner NAME    Override runner (openocd|jlink|...)
-  -h, --help       Show this help
+  -h, --help, -Help Show this help
 
   No app args: debug the last successful build (build/.zplatform-last-build).
   Default runner follows the board; nrf52840dk/nrf52840 uses J-Link.
@@ -78,7 +78,7 @@ while [[ $# -gt 0 ]]; do
 		RUNNER="$2"
 		shift 2
 		;;
-	-h|--help)
+	-h|--help|-Help)
 		usage
 		exit 0
 		;;

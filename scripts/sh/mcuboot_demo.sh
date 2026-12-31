@@ -26,7 +26,7 @@ Options:
   --build         Build MCUboot + signed app images (default)
   --clean         Before build: remove demo/mcuboot + boot/mcuboot trees
   --clean-all     Before build: remove entire build/<board>/
-  -h, --help      Show this help
+  -h, --help, -Help Show this help
 
 Examples:
   ./scripts/sh/mcuboot_demo.sh --board stm3210e_eval --build
@@ -62,7 +62,7 @@ while [[ $# -gt 0 ]]; do
 	--build) DO_BUILD=1; shift ;;
 	--clean) CLEAN=1; shift ;;
 	--clean-all) CLEAN_ALL=1; shift ;;
-	-h|--help) usage; exit 0 ;;
+	-h|--help|-Help) usage; exit 0 ;;
 	*) zplatform_usage_error "unknown argument: $1" "$0" ;;
 	esac
 done

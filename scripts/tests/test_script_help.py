@@ -131,7 +131,7 @@ class ScriptHelpContractTests(unittest.TestCase):
         if not _bash():
             self.skipTest("bash not available")
         for script in SH_SCRIPTS:
-            for flag in ("--help", "-h"):
+            for flag in ("--help", "-h", "-Help"):
                 with self.subTest(script=script, flag=flag):
                     self._assert_help(_run_sh(script, flag), f"sh/{script} {flag}")
 

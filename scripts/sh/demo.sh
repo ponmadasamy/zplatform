@@ -32,7 +32,7 @@ Options:
   --clean-all     Before build: remove entire build/<board>/
   --debug-cfg     Build config=debug
   --release       Build config=release
-  -h, --help      Show this help
+  -h, --help, -Help Show this help
 
 Examples:
   ./scripts/sh/demo.sh --board stm3210e_eval --clean
@@ -81,7 +81,7 @@ while [[ $# -gt 0 ]]; do
 	--clean-all) CLEAN_ALL=1; shift ;;
 	--debug-cfg) DEBUG_CFG=1; shift ;;
 	--release) RELEASE=1; shift ;;
-	-h|--help) usage; exit 0 ;;
+	-h|--help|-Help) usage; exit 0 ;;
 	*) zplatform_usage_error "unknown argument: $1" "$0" ;;
 	esac
 done

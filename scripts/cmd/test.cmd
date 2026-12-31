@@ -92,11 +92,12 @@ if defined NATIVE (
 
 set "WEST_CMDLINE=twister !TW_ARGS!"
 call "%ZP_CMD%common.cmd" west
-rem common.cmd sets ZP_FAIL_RC; check if not 0 (handles negative status)
-if !ZP_FAIL_RC! NEQ 0 (
+rem Capture west's status immediately. ZP_FAIL_RC is only set by the fail helper.
+set "WEST_RC=!ERRORLEVEL!"
+if !WEST_RC! NEQ 0 (
   echo ERROR: west twister failed 1>&2
   echo Next: Check the test path/board and the Twister output above, then retry. 1>&2
-  exit /b !ZP_FAIL_RC!
+  exit /b !WEST_RC!
 )
 exit /b 0
 
