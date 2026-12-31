@@ -60,6 +60,11 @@ if /i "%~1"=="--ensure-probes" (
   goto parse
 )
 if /i "%~1"=="--board" (
+  if "%~2"=="" (
+    echo ERROR: --board requires a board name 1>&2
+    goto usage_error
+  )
+  if /i "%~2"=="--help" goto usage_error
   set "PROBE_BOARD=%~2"
   shift
   shift
@@ -75,21 +80,50 @@ if /i "%~1"=="-h" (
   shift
   goto parse
 )
+if /i "%~1"=="-Help" (
+  set "DO_HELP=1"
+  shift
+  goto parse
+)
 echo ERROR: unknown option %~1 1>&2
+goto usage_error
+
+:usage_error
+echo Run: scripts\cmd\setup-zephyr.cmd --help 1>&2
 exit /b 2
 
 :after_parse
 if defined DO_HELP (
   echo Usage: scripts\cmd\setup-zephyr.cmd [options]
   echo.
+  echo Create and validate the ZPlatform Zephyr environment.
+  echo.
+  echo Options:
   echo   --status           Show environment status
-  echo   --ensure           Create/validate environment
+  echo   --ensure           Install host tools if needed, create/validate environment
   echo   --sync             west update to pinned Zephyr revision
   echo   --sync-manifest    Copy toolchain.yml revision into west.yml
   echo   --check-latest     Query official Zephyr releases ^(no pin change^)
   echo   --update           Same as --check-latest
-  echo   --ensure-probes    Detect/install debug-probe drivers
+  echo   --ensure-probes    Detect/install debug-probe drivers for supported boards
   echo   --board BOARD      Limit --ensure-probes to one board
+  echo   -h, --help         Show this help
+  echo.
+  echo Examples:
+  echo   scripts\cmd\setup-zephyr.cmd --ensure
+  echo   scripts\cmd\setup-zephyr.cmd --status
+  echo   scripts\cmd\setup-zephyr.cmd --sync
+  echo   scripts\cmd\setup-zephyr.cmd --ensure-probes --board nrf52840dk/nrf52840
+  echo.
+  echo No options runs --ensure --status.
+  echo.
+  echo Prerequisites:
+  echo   Python ^>= 3.12 and network access for first-time setup.
+  echo   Default west workspace: ~/zephyrproject ^(override ZPLATFORM_WEST_WORKSPACE^).
+  echo.
+  echo Related:
+  echo   docs\environment.md
+  echo   scripts\README.md
   exit /b 0
 )
 
@@ -130,7 +164,9 @@ if not defined BOOT_PY if defined NEED_INSTALL (
   )
 )
 if not defined BOOT_PY (
-  echo ERROR: Python ^>= 3.12 required. Run setup-zephyr --ensure to install host prerequisites. 1>&2
+  echo ERROR: Python ^>= 3.12 required. 1>&2
+  echo Next: Install host prerequisites and create the environment: 1>&2
+  echo   scripts\cmd\setup-zephyr.cmd --ensure 1>&2
   exit /b 1
 )
 

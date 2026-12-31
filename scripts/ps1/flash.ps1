@@ -15,13 +15,18 @@ param(
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\common.ps1"
 
+$HelpCmd = ".\scripts\ps1\flash.ps1"
+
 if ($Help) {
     Write-Host @"
 Usage:
   .\scripts\ps1\flash.ps1 [demo|sample <name>] [-Board BOARD] [-Config CFG] [-Erase] [-Runner NAME]
 
-  Never rebuilds - only programs an existing build/<board>/... tree.
+Program an existing build/<board>/... tree. Never rebuilds.
 
+Options:
+  -Board BOARD      Target board (default: $($script:ZPlatformDefaultBoard))
+  -Config CFG       default|debug|release|profile|mcuboot (matching build config)
   -Config default   Bare image (whole-flash link). Use after a plain build.ps1 demo.
   -Config mcuboot   Slot0 image only. Requires MCUboot already in boot_partition
                     (use mcuboot_demo.ps1 -Flash). Do not flash this at 0x08000000 alone.
@@ -29,15 +34,36 @@ Usage:
                     Matching build.ps1 / profile.ps1 config name.
   -Erase            Full chip erase before program
   -Runner NAME      Override (stm32cubeprogrammer|openocd|jlink|...)
+  -Help             Show this help
 
-  No app args → last build from build/.zplatform-last-build
+  No app args: flash the last build from build/.zplatform-last-build.
 
 Examples:
   .\scripts\ps1\flash.ps1 demo -Config default
   .\scripts\ps1\flash.ps1 demo -Config mcuboot
   .\scripts\ps1\flash.ps1 sample gpio -Config default
+  .\scripts\ps1\flash.ps1 demo -Board nrf52840dk/nrf52840
+
+Prerequisites:
+  Build the app first (flash never builds); connect the board/probe.
+  Missing probe drivers: .\scripts\ps1\setup-zephyr.ps1 -EnsureProbes
+
+Related:
+  .\scripts\ps1\build.ps1 -Help
+  .\scripts\ps1\debug.ps1 -Help
+  .\scripts\ps1\mcuboot_demo.ps1 -Help
+  docs/boards/
 "@
     exit 0
+}
+
+if ($Kind) {
+    if ($Kind -notin @("demo", "sample")) {
+        Fail-ZPlatformUsage "unknown kind '$Kind' (expected demo or sample)" $HelpCmd
+    }
+    if ($Kind -eq "sample" -and -not $Name) {
+        Fail-ZPlatformUsage "sample name required (e.g. sample gpio)" $HelpCmd
+    }
 }
 
 Initialize-ZPlatformEnv
@@ -51,9 +77,11 @@ if ($Kind) {
     $cfg = $resolved.Config
 } else {
     $meta = Read-ZPlatformLastBuild
-    if (-not $meta) { throw "no previous build metadata - build first or pass demo|sample" }
+    if (-not $meta) {
+        Fail-ZPlatform "no previous build metadata" -Next "Build an app first, or pass demo|sample:`n  .\scripts\ps1\build.ps1 demo -Board $($script:ZPlatformDefaultBoard)`n  .\scripts\ps1\flash.ps1 demo -Board $($script:ZPlatformDefaultBoard)"
+    }
     if ($Board -and $Board -ne $meta.board) {
-        throw "saved build targets $($meta.board); select a $Board build with demo|sample"
+        Fail-ZPlatform "saved build targets $($meta.board); cannot use it for board $Board" -Next "Select a $Board build explicitly:`n  .\scripts\ps1\flash.ps1 demo -Board $Board"
     }
     if ($Config -and $Config -ne $meta.configuration) {
         if (-not $Board) { $Board = $meta.board }
@@ -68,7 +96,8 @@ if ($Kind) {
         $appName = $meta.application
         $cfg = $meta.configuration
         if (-not (Test-Path (Join-Path $buildDir "zephyr"))) {
-            throw "last build missing at $buildDir - rebuild or pass demo|sample -Config"
+            $buildCmd = Get-ZPlatformBuildHint -Board $Board -Kind $meta.kind -Name $meta.application -Config $cfg
+            Fail-ZPlatform "last build missing at $buildDir" -Next "Rebuild it first:`n  $buildCmd"
         }
     }
 }

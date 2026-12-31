@@ -17,7 +17,27 @@ Usage:
   $0 platform/smoke      # focused test path under tests/
   $0 --native            # prefer native_sim / unit-style platforms
 
+Run Ztest / Twister tests for ZPlatform.
+
+Options:
+  --board BOARD   Target board for build-only runs (default: ${ZPLATFORM_DEFAULT_BOARD})
+  --native        Build/run for native_sim instead of hardware board
+  -h, --help      Show this help
+
+Examples:
+  ./scripts/sh/test.sh
+  ./scripts/sh/test.sh platform/smoke
+  ./scripts/sh/test.sh --native
+
+Prerequisites:
+  Run ./scripts/sh/setup-zephyr.sh --ensure once per machine/checkout.
+  Repo and west workspace must be on the same Windows drive for Twister.
+
 Hardware tests are only marked passed when executed on real hardware.
+
+Related:
+  ./scripts/sh/setup-zephyr.sh --help
+  tests/
 EOF
 }
 
@@ -33,6 +53,7 @@ while [[ $# -gt 0 ]]; do
 		shift
 		;;
 	--board)
+		[[ $# -ge 2 ]] || zplatform_usage_error "--board requires a board name" "$0"
 		BOARD="$2"
 		shift 2
 		;;
@@ -40,7 +61,13 @@ while [[ $# -gt 0 ]]; do
 		usage
 		exit 0
 		;;
+	-*)
+		zplatform_usage_error "unknown option: $1" "$0"
+		;;
 	*)
+		if [[ -n "${FOCUS}" ]]; then
+			zplatform_usage_error "only one focus path is supported (got '${FOCUS}' and '$1')" "$0"
+		fi
 		FOCUS="$1"
 		shift
 		;;
@@ -54,11 +81,7 @@ if [[ -n "${ZPLATFORM_WEST_WORKSPACE:-}" ]]; then
 	_repo_drv="$(printf '%s' "${ROOT}" | tr '[:upper:]' '[:lower:]' | cut -c1-2)"
 	_ws_drv="$(printf '%s' "${ZPLATFORM_WEST_WORKSPACE}" | tr '[:upper:]' '[:lower:]' | cut -c1-2)"
 	if [[ "${_repo_drv}" != "${_ws_drv}" && "${_repo_drv}" =~ ^[a-z]:$ ]]; then
-		echo "error: twister cannot load tests across Windows drives." >&2
-		echo "  repo      : ${ROOT}" >&2
-		echo "  workspace : ${ZPLATFORM_WEST_WORKSPACE}" >&2
-		echo "Put zplatform on the same drive as the west workspace." >&2
-		exit 1
+		zplatform_fail "twister cannot load tests across Windows drives.\n  repo      : ${ROOT}\n  workspace : ${ZPLATFORM_WEST_WORKSPACE}" "Put zplatform on the same drive as the west workspace, or set ZPLATFORM_WEST_WORKSPACE to a workspace on ${_repo_drv}."
 	fi
 fi
 
@@ -71,8 +94,12 @@ if [[ -n "${FOCUS}" ]]; then
 fi
 
 if [[ ! -d "${TEST_ROOT}" ]]; then
-	echo "error: test path not found: ${TEST_ROOT}" >&2
-	exit 1
+	available="$(cd "${ROOT}/tests" 2>/dev/null && find . -name testcase.yaml -printf '%h\n' 2>/dev/null | sed 's|^\./||' | sort | tr '\n' ' ' || true)"
+	hint="See tests/ for available test paths."
+	if [[ -n "${available}" ]]; then
+		hint="Available tests: ${available% }"
+	fi
+	zplatform_fail "test path not found: ${TEST_ROOT}" "${hint}\n  ./scripts/sh/test.sh"
 fi
 
 echo "========================================"

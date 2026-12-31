@@ -12,8 +12,12 @@ scripts/
 └── env/    # Shared Python environment manager
 ```
 
-Pick the folder for your host — no wrappers. Every script supports `-Help` /
-`--help`.
+Pick the folder for your host - no wrappers. Every script supports `-Help` /
+`--help` / `-h`.
+
+Help exits `0`. Usage errors print the problem plus `Run: <script> --help` and
+exit `2`. Runtime failures print `ERROR:` plus an actionable `Next:` step and
+exit `1`.
 
 ## Shell parity
 

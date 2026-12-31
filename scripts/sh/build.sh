@@ -20,6 +20,8 @@ Usage:
   $0 demo [options]
   $0 sample <name> [options]
 
+Build a ZPlatform demo or sample with west.
+
 Options:
   --board <name>   Target board (default: ${ZPLATFORM_DEFAULT_BOARD})
   --clean          Remove build directory before configuring
@@ -27,6 +29,26 @@ Options:
   --release        Optimize for size/speed
   --mcuboot        Build application image for MCUboot slot0
   -h, --help       Show this help
+
+Examples:
+  ./scripts/sh/build.sh demo --board stm3210e_eval
+  ./scripts/sh/build.sh demo --board nrf52840dk/nrf52840
+  ./scripts/sh/build.sh sample gpio --board stm3210e_eval
+  ./scripts/sh/build.sh sample ieee802154 --board lp_cc2652rb
+  ./scripts/sh/build.sh demo --board stm3210e_eval --mcuboot
+
+Prerequisites:
+  Run ./scripts/sh/setup-zephyr.sh --ensure once per machine/checkout.
+
+Configs write to separate trees:
+  build/<board>/demo/<config>/
+  build/<board>/sample/<name>/<config>/
+
+Related:
+  ./scripts/sh/clean.sh --help
+  ./scripts/sh/flash.sh --help
+  ./scripts/sh/debug.sh --help
+  docs/boards/
 EOF
 }
 
@@ -39,8 +61,7 @@ MCUBOOT=0
 EXTRA_CONF=""
 
 if [[ $# -lt 1 ]]; then
-	usage
-	exit 1
+	zplatform_usage_error "missing kind (demo|sample)" "$0"
 fi
 
 case "$1" in
@@ -53,14 +74,26 @@ esac
 KIND="$1"
 shift
 
-if [[ "${KIND}" == "sample" || "${KIND}" == "test" ]]; then
+case "${KIND}" in
+demo) ;;
+sample)
 	if [[ $# -lt 1 || "$1" == --* ]]; then
-		echo "error: ${KIND} requires a name" >&2
-		exit 1
+		zplatform_usage_error "sample requires a name (e.g. sample gpio)" "$0"
 	fi
 	NAME="$1"
 	shift
-fi
+	;;
+test)
+	if [[ $# -lt 1 || "$1" == --* ]]; then
+		zplatform_usage_error "test requires a name (e.g. platform/smoke)" "$0"
+	fi
+	NAME="$1"
+	shift
+	;;
+*)
+	zplatform_usage_error "unknown kind '${KIND}' (expected demo or sample)" "$0"
+	;;
+esac
 
 while [[ $# -gt 0 ]]; do
 	case "$1" in
@@ -92,9 +125,7 @@ while [[ $# -gt 0 ]]; do
 		exit 0
 		;;
 	*)
-		echo "error: unknown option: $1" >&2
-		usage
-		exit 1
+		zplatform_usage_error "unknown option: $1" "$0"
 		;;
 	esac
 done
@@ -127,8 +158,7 @@ if [[ "${MCUBOOT}" -eq 1 ]]; then
 	BOARD_DIR="$(zplatform_board_dir "${BOARD}" || true)"
 	OVERLAY="${BOARD_DIR}/${BOARD}_mcuboot.overlay"
 	if [[ -z "${BOARD_DIR}" || ! -f "${OVERLAY}" ]]; then
-		echo "error: MCUboot overlay not found for board ${BOARD} (expected boards/<vendor>/${BOARD}/${BOARD}_mcuboot.overlay)" >&2
-		exit 1
+		zplatform_fail "MCUboot overlay not found for board ${BOARD} (expected boards/<vendor>/${BOARD}/${BOARD}_mcuboot.overlay)" "Use a board with MCUboot support (e.g. --board stm3210e_eval), or see docs/boards/."
 	fi
 	OVERLAYS+=("${OVERLAY}")
 	CMAKE_ARGS+=("-DZPLATFORM_ROOT=${ROOT}")
@@ -137,8 +167,7 @@ if [[ "${MCUBOOT}" -eq 1 ]]; then
 	CMAKE_ARGS+=("-DCONFIG_IMG_MANAGER=y")
 	CMAKE_ARGS+=("-DCONFIG_MCUBOOT_IMG_MANAGER=y")
 	if [[ ! -f "${ROOT}/keys/root-ec-p256.pem" ]]; then
-		echo "error: missing ${ROOT}/keys/root-ec-p256.pem — see keys/README.md" >&2
-		exit 1
+		zplatform_fail "missing signing key ${ROOT}/keys/root-ec-p256.pem" "Generate the development key as described in keys/README.md, then re-run the build."
 	fi
 	if [[ -f "${APP_PATH}/prj_mcuboot.conf" ]]; then
 		CMAKE_ARGS+=("-DEXTRA_CONF_FILE=${APP_PATH}/prj_mcuboot.conf")

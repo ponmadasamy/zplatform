@@ -17,6 +17,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+. "$PSScriptRoot\common.ps1"
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $EnvPy = Join-Path $Root "scripts\env\zplatform_env.py"
 $VenvPy = Join-Path $Root ".venv\Scripts\python.exe"
@@ -96,7 +97,7 @@ function Find-Python312 {
 function Install-HostPython {
     $winget = Get-Command winget -ErrorAction SilentlyContinue
     if (-not $winget) {
-        Write-Error "Python >= 3.12 required and winget was not found. Install Python 3.12, then re-run setup-zephyr."
+        Fail-ZPlatform "Python >= 3.12 required and winget was not found." -Next "Install Python 3.12 manually, open a new terminal, then re-run:`n  .\scripts\ps1\setup-zephyr.ps1 -Ensure"
     }
     Write-Host "Host Python >= 3.12 not found - installing Python.Python.3.12 via winget"
     & winget install -e --id Python.Python.3.12 --scope user --accept-package-agreements --accept-source-agreements --disable-interactivity
@@ -108,12 +109,12 @@ function Get-BootstrapPython {
     $py = Find-Python312
     if ($py) { return $py }
     if (-not $InstallIfMissing) {
-        Write-Error "Python >= 3.12 required. Run setup-zephyr -Ensure to install host prerequisites."
+        Fail-ZPlatform "Python >= 3.12 required." -Next "Install host prerequisites and create the environment:`n  .\scripts\ps1\setup-zephyr.ps1 -Ensure"
     }
     Install-HostPython
     $py = Find-Python312
     if (-not $py) {
-        Write-Error "Python >= 3.12 is still missing after install. Open a new terminal and re-run setup-zephyr."
+        Fail-ZPlatform "Python >= 3.12 is still missing after install." -Next "Open a new terminal so PATH updates apply, then re-run:`n  .\scripts\ps1\setup-zephyr.ps1 -Ensure"
     }
     return $py
 }
@@ -125,7 +126,10 @@ function Test-VenvPython {
 
 if ($Help) {
     Write-Host @"
-Usage: .\scripts\ps1\setup-zephyr.ps1 [options]
+Usage:
+  .\scripts\ps1\setup-zephyr.ps1 [options]
+
+Create and validate the ZPlatform Zephyr environment.
 
   -Status           Show environment status
   -Ensure           Install host tools if needed, create/validate environment
@@ -135,6 +139,23 @@ Usage: .\scripts\ps1\setup-zephyr.ps1 [options]
   -Update           Same as -CheckLatest
   -EnsureProbes     Detect/install debug-probe drivers for supported boards
   -Board BOARD      Limit -EnsureProbes to one board
+  -Help             Show this help
+
+Examples:
+  .\scripts\ps1\setup-zephyr.ps1 -Ensure
+  .\scripts\ps1\setup-zephyr.ps1 -Status
+  .\scripts\ps1\setup-zephyr.ps1 -Sync
+  .\scripts\ps1\setup-zephyr.ps1 -EnsureProbes -Board nrf52840dk/nrf52840
+
+No options runs -Ensure -Status.
+
+Prerequisites:
+  Python >= 3.12 and network access for first-time setup.
+  Default west workspace: ~/zephyrproject (override ZPLATFORM_WEST_WORKSPACE).
+
+Related:
+  docs/environment.md
+  scripts/README.md
 "@
     exit 0
 }

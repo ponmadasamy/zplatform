@@ -12,11 +12,13 @@ rem   scripts\cmd\build.cmd sample board_bringup [--board BOARD] ...
 set "ZP_CMD=%~dp0"
 call "%ZP_CMD%common.cmd" init
 
-if "%~1"=="" goto usage
-if /i "%~1"=="--help" goto usage
-if /i "%~1"=="-h" goto usage
+if "%~1"=="" goto missing_kind
+if /i "%~1"=="--help" goto help
+if /i "%~1"=="-h" goto help
+if /i "%~1"=="-Help" goto help
 
 set "KIND=%~1"
+if /i not "%KIND%"=="demo" if /i not "%KIND%"=="sample" goto unknown_kind
 shift
 set "NAME="
 if /i "%KIND%"=="sample" (
@@ -59,10 +61,11 @@ if /i "%~1"=="--mcuboot" (
   set "CFG=mcuboot"
   shift & goto parse
 )
-if /i "%~1"=="--help" goto usage
-if /i "%~1"=="-h" goto usage
+if /i "%~1"=="--help" goto help
+if /i "%~1"=="-h" goto help
+if /i "%~1"=="-Help" goto help
 echo ERROR: unknown option %~1 1>&2
-goto usage
+goto usage_error
 
 :after_parse
 call "%ZP_CMD%common.cmd" setup_env
@@ -98,14 +101,17 @@ if defined MCUBOOT (
   if exist "%ZPLATFORM_ROOT%\boards\ti\%BOARD%\%BOARD%_mcuboot.overlay" set "OVERLAY=%ZPLATFORM_ROOT%\boards\ti\%BOARD%\%BOARD%_mcuboot.overlay"
   if not defined OVERLAY (
     echo ERROR: MCUboot overlay not found for board %BOARD% 1>&2
+    echo Next: Use a board with MCUboot support ^(e.g. --board stm3210e_eval^), or see docs\boards\ 1>&2
     exit /b 1
   )
   if not exist "!OVERLAY!" (
     echo ERROR: MCUboot overlay not found for board %BOARD% 1>&2
+    echo Next: Use a board with MCUboot support ^(e.g. --board stm3210e_eval^), or see docs\boards\ 1>&2
     exit /b 1
   )
   if not exist "%ZPLATFORM_ROOT%\keys\root-ec-p256.pem" (
-    echo ERROR: missing keys\root-ec-p256.pem - see keys\README.md 1>&2
+    echo ERROR: missing keys\root-ec-p256.pem 1>&2
+    echo Next: Generate the development key as described in keys\README.md, then re-run the build. 1>&2
     exit /b 1
   )
   set "OVERLAY_FWD=!OVERLAY:\=/!"
@@ -121,6 +127,7 @@ set "WEST_CMDLINE=build !CMAKE_ARGS!"
 call "%ZP_CMD%common.cmd" west
 if errorlevel 1 (
   echo ERROR: west build failed 1>&2
+  echo Next: Fix the compiler/CMake error shown above, then re-run the build. 1>&2
   exit /b 1
 )
 
@@ -131,15 +138,53 @@ call "%ZP_CMD%common.cmd" write_last_build "%BOARD%" "%APP_NAME%" "%BUILD_DIR%" 
 echo Build complete: %BUILD_DIR%
 exit /b 0
 
-:sample_requires_name
-echo ERROR: sample requires a name 1>&2
-exit /b 1
+:missing_kind
+echo ERROR: missing kind ^(demo^|sample^) 1>&2
+goto usage_error
 
-:usage
+:unknown_kind
+echo ERROR: unknown kind "%KIND%" ^(expected demo or sample^) 1>&2
+goto usage_error
+
+:sample_requires_name
+echo ERROR: sample requires a name ^(e.g. sample gpio^) 1>&2
+goto usage_error
+
+:usage_error
+echo Run: scripts\cmd\build.cmd --help 1>&2
+exit /b 2
+
+:help
 echo Usage:
 echo   scripts\cmd\build.cmd demo [--board BOARD] [--clean] [--debug^|--release] [--mcuboot]
-echo   scripts\cmd\build.cmd sample board_bringup [--board BOARD] ...
+echo   scripts\cmd\build.cmd sample NAME [--board BOARD] ...
 echo.
-echo   --mcuboot   Link into MCUboot slot0 (see boards\...\stm3210e_eval_mcuboot.overlay^)
-echo   Partitions: boards\st\stm3210e_eval\stm3210e_eval.dts
-exit /b 1
+echo Build a ZPlatform demo or sample with west.
+echo.
+echo Options:
+echo   --board BOARD   Target board ^(default: %ZPLATFORM_DEFAULT_BOARD%^)
+echo   --clean         Remove this config's build dir before configuring
+echo   --debug         Config=debug ^(assertions, thread names^)
+echo   --release       Config=release ^(size opts^)
+echo   --mcuboot       Config=mcuboot - link into slot0 and sign with imgtool
+echo                   Requires keys\root-ec-p256.pem.
+echo   -h, --help      Show this help
+echo.
+echo Examples:
+echo   scripts\cmd\build.cmd demo --board stm3210e_eval
+echo   scripts\cmd\build.cmd demo --board nrf52840dk/nrf52840
+echo   scripts\cmd\build.cmd sample gpio --board stm3210e_eval
+echo   scripts\cmd\build.cmd sample ieee802154 --board lp_cc2652rb
+echo   scripts\cmd\build.cmd demo --board stm3210e_eval --mcuboot
+echo.
+echo Prerequisites:
+echo   Run scripts\cmd\setup-zephyr.cmd --ensure once per machine/checkout.
+echo.
+echo Partitions: boards\st\stm3210e_eval\stm3210e_eval.dts
+echo.
+echo Related:
+echo   scripts\cmd\clean.cmd --help
+echo   scripts\cmd\flash.cmd --help
+echo   scripts\cmd\debug.cmd --help
+echo   docs\boards\
+exit /b 0

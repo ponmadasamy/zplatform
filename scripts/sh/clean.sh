@@ -24,15 +24,32 @@ Usage:
   $0 sample <name> [--board BOARD] [--config CFG]
   $0 boot [mcuboot] [--board BOARD] [--config CFG]
 
-Scopes:
-  --all                 Delete everything under build/
-  --board BOARD         Delete build/<board>/ only
+Remove ZPlatform build outputs.
+
+Options:
+  --all                 Delete everything under build/ (all boards, twister, last-build)
+  --board BOARD         Delete build/<board>/ only (default board: ${ZPLATFORM_DEFAULT_BOARD})
   kind [--config CFG]   Targeted: one config, or all configs for that app
+  -h, --help            Show this help
+
+Examples:
+  ./scripts/sh/clean.sh --all
+  ./scripts/sh/clean.sh --board stm3210e_eval
+  ./scripts/sh/clean.sh demo --board nrf52840dk/nrf52840 --config default
+  ./scripts/sh/clean.sh sample gpio --board stm3210e_eval
 
 Before-build clean:
   ./scripts/sh/build.sh demo --board BOARD --clean
   ./scripts/sh/demo.sh --board BOARD --clean
   ./scripts/sh/mcuboot_demo.sh --board BOARD --clean
+
+Prerequisites:
+  None. Clean only removes files under build/.
+
+Related:
+  ./scripts/sh/build.sh --help
+  ./scripts/sh/flash.sh --help
+  ./scripts/sh/debug.sh --help
 EOF
 }
 
@@ -43,8 +60,7 @@ NAME=""
 CFG=""
 
 if [[ $# -lt 1 ]]; then
-	usage
-	exit 1
+	zplatform_usage_error "specify --all, --board BOARD, or a kind (demo|sample|boot)" "$0"
 fi
 
 case "$1" in
@@ -57,6 +73,7 @@ case "$1" in
 	shift
 	;;
 --board)
+	[[ $# -ge 2 ]] || zplatform_usage_error "--board requires a board name" "$0"
 	BOARD="$2"
 	shift 2
 	;;
@@ -65,8 +82,7 @@ demo|sample|boot)
 	shift
 	if [[ "${KIND}" == "sample" ]]; then
 		if [[ $# -lt 1 || "$1" == --* ]]; then
-			echo "error: sample name required" >&2
-			exit 1
+			zplatform_usage_error "sample name required (e.g. sample gpio)" "$0"
 		fi
 		NAME="$1"
 		shift
@@ -82,25 +98,30 @@ demo|sample|boot)
 	fi
 	;;
 *)
-	echo "error: unknown argument: $1" >&2
-	usage
-	exit 1
+	zplatform_usage_error "unknown argument: $1" "$0"
 	;;
 esac
 
 while [[ $# -gt 0 ]]; do
 	case "$1" in
-	--board) BOARD="$2"; shift 2 ;;
-	--config) CFG="$2"; shift 2 ;;
+	--board)
+		[[ $# -ge 2 ]] || zplatform_usage_error "--board requires a board name" "$0"
+		BOARD="$2"
+		shift 2
+		;;
+	--config)
+		[[ $# -ge 2 ]] || zplatform_usage_error "--config requires a config name" "$0"
+		CFG="$2"
+		shift 2
+		;;
 	-h|--help) usage; exit 0 ;;
-	*) echo "error: unknown option: $1" >&2; usage; exit 1 ;;
+	*) zplatform_usage_error "unknown option: $1" "$0" ;;
 	esac
 done
 
 if [[ "${ALL}" -eq 1 ]]; then
 	if [[ -n "${KIND}" || -n "${BOARD}" || -n "${CFG}" ]]; then
-		echo "error: --all cannot be combined with --board / kind / --config" >&2
-		exit 1
+		zplatform_usage_error "--all cannot be combined with --board / kind / --config" "$0"
 	fi
 	zplatform_remove_build --all
 	echo "Cleaned (all)."

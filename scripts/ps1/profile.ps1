@@ -12,9 +12,39 @@ param(
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\common.ps1"
 
+$HelpCmd = ".\scripts\ps1\profile.ps1"
+
 if ($Help) {
-    Write-Host "Usage: .\scripts\profile.ps1 [demo|sample <name>] [-Board BOARD]"
+    Write-Host @"
+Usage:
+  .\scripts\ps1\profile.ps1 [demo|sample <name>] [-Board BOARD]
+
+Build with profiling configuration (config=profile) and thread/runtime stats.
+
+Options:
+  -Board BOARD      Target board (default: $($script:ZPlatformDefaultBoard))
+  -Help             Show this help
+
+Examples:
+  .\scripts\ps1\profile.ps1 demo -Board stm3210e_eval
+  .\scripts\ps1\profile.ps1 sample gpio -Board nrf52840dk/nrf52840
+
+Prerequisites:
+  Run .\scripts\ps1\setup-zephyr.ps1 -Ensure once per machine/checkout.
+
+Related:
+  .\scripts\ps1\build.ps1 -Help
+  .\scripts\ps1\flash.ps1 -Help
+  .\scripts\ps1\debug.ps1 -Help
+"@
     exit 0
+}
+
+if ($Kind -notin @("demo", "sample")) {
+    Fail-ZPlatformUsage "unknown kind '$Kind' (expected demo or sample)" $HelpCmd
+}
+if ($Kind -eq "sample" -and -not $Name) {
+    Fail-ZPlatformUsage "sample name required (e.g. sample gpio)" $HelpCmd
 }
 
 if (-not $Board) { $Board = $script:ZPlatformDefaultBoard }

@@ -92,8 +92,10 @@ def warn(msg: str) -> None:
     print(f"WARNING: {msg}", file=sys.stderr)
 
 
-def die(msg: str, code: int = 1) -> None:
+def die(msg: str, code: int = 1, hint: str = "") -> None:
     print(f"ERROR: {msg}", file=sys.stderr)
+    if hint:
+        print(f"Next: {hint}", file=sys.stderr)
     raise SystemExit(code)
 
 
@@ -712,7 +714,10 @@ def _download(url: str, dest: Path) -> None:
             shutil.copyfileobj(resp, out)
         if tmp.stat().st_size != EMUPACK_WIN_SIZE or _sha256(tmp) != EMUPACK_WIN_SHA256:
             tmp.unlink(missing_ok=True)
-            die(f"downloaded EMUPack failed integrity check: {url}")
+            die(
+                f"downloaded EMUPack failed integrity check: {url}",
+                hint="Check network/proxy filtering, then re-run setup-zephyr --ensure-probes.",
+            )
         tmp.replace(dest)
     except Exception:
         tmp.unlink(missing_ok=True)
@@ -739,7 +744,10 @@ def _pnputil_add(infs: Iterable[Path]) -> None:
             warn((proc.stdout or "") + (proc.stderr or "") or f"pnputil exited {proc.returncode}")
     subprocess.run([pnputil, "/scan-devices"], check=False, capture_output=True, text=True)
     if attempted and not staged:
-        die("pnputil did not stage any matching probe driver package")
+        die(
+            "pnputil did not stage any matching probe driver package",
+            hint="Run setup-zephyr --ensure-probes from an Administrator terminal and check the pnputil output above.",
+        )
 
 
 def _install_emupack_windows() -> None:
@@ -748,7 +756,10 @@ def _install_emupack_windows() -> None:
         installer.unlink(missing_ok=True)
         _download(EMUPACK_WIN_URL, installer)
     if not _emupack_cache_ok(installer):
-        die("EMUPack installer failed integrity check before elevation")
+        die(
+            "EMUPack installer failed integrity check before elevation",
+            hint="Delete the cached host-probes download, then re-run setup-zephyr --ensure-probes.",
+        )
     EMUPACK_PREFIX.mkdir(parents=True, exist_ok=True)
     cmd = [
         str(installer),
@@ -760,7 +771,10 @@ def _install_emupack_windows() -> None:
     info("+ " + " ".join(cmd))
     proc = subprocess.run(cmd, check=False)
     if proc.returncode != 0:
-        die(f"TI EMUPack installer exited {proc.returncode}")
+        die(
+            f"TI EMUPack installer exited {proc.returncode}",
+            hint="Check the installer output above, then re-run setup-zephyr --ensure-probes.",
+        )
     infs = []
     prefix = EMUPACK_PREFIX.resolve()
     for inf in find_xds110_infs():
@@ -770,7 +784,10 @@ def _install_emupack_windows() -> None:
             continue
         infs.append(inf)
     if not infs:
-        die(f"EMUPack installed but no XDS110 INF found under {EMUPACK_PREFIX}")
+        die(
+            f"EMUPack installed but no XDS110 INF found under {EMUPACK_PREFIX}",
+            hint="Reinstall TI EMUPack via setup-zephyr --ensure-probes or from TI's installer.",
+        )
     _pnputil_add(infs)
 
 
@@ -784,7 +801,10 @@ def _run_checked(cmd: list[str], *, input_text: Optional[str] = None) -> None:
     )
     if proc.returncode != 0:
         detail = ((proc.stdout or "") + (proc.stderr or "")).strip()
-        die(f"{' '.join(cmd)} failed ({proc.returncode}){': ' + detail if detail else ''}")
+        die(
+            f"{' '.join(cmd)} failed ({proc.returncode}){': ' + detail if detail else ''}",
+            hint="Check the command output above, then re-run setup-zephyr --ensure-probes.",
+        )
 
 
 def _install_linux_udev(probes: Iterable[str]) -> None:
@@ -804,7 +824,10 @@ def _install_linux_udev(probes: Iterable[str]) -> None:
     privileged = os.geteuid() == 0  # type: ignore[attr-defined]
     prefix = [] if privileged else ["sudo"]
     if not privileged and not shutil.which("sudo"):
-        die("Linux probe udev rules need root. Re-run with sudo.")
+        die(
+            "Linux probe udev rules need root.",
+            hint="Install sudo or run the probe setup as root: sudo ./scripts/sh/setup-zephyr.sh --ensure-probes",
+        )
     if existing != rules:
         # Write the intended policy from this process, not from a user cache file.
         _run_checked([*prefix, "tee", str(dest)], input_text=rules)
@@ -813,7 +836,10 @@ def _install_linux_udev(probes: Iterable[str]) -> None:
         except OSError:
             written = ""
         if written != rules:
-            die("Installed udev rules do not match the intended ZPlatform policy")
+            die(
+                "Installed udev rules do not match the intended ZPlatform policy",
+                hint="Re-run setup-zephyr --ensure-probes as root and inspect /etc/udev/rules.d.",
+            )
     _run_checked([*prefix, "tee", str(pending)], input_text="pending\n")
     _run_checked([*prefix, "udevadm", "control", "--reload-rules"])
     _run_checked([*prefix, "udevadm", "trigger"])
@@ -884,7 +910,10 @@ def install_windows_probe_drivers(
     if os.name != "nt":
         return
     if not windows_is_admin():
-        die("internal: Windows driver install requires elevation")
+        die(
+            "internal: Windows driver install requires elevation",
+            hint="Re-run setup-zephyr --ensure-probes from an Administrator terminal.",
+        )
     wanted = list(boards) if boards else list(SUPPORTED_BOARDS)
     reports = [inspect_board(board) for board in wanted]
     for report in reports:
@@ -952,7 +981,10 @@ def ensure_probes(
     # J-Link talks to its own USB stack and does not need ST-LINK/XDS110 drivers.
     if selected in ("jlink", "jlinkexe"):
         if not runner_available(selected, sdk_path=sdk_path):
-            die("requested runner 'jlink' is not available")
+            die(
+                "requested runner 'jlink' is not available",
+                hint="Install SEGGER J-Link (JLinkGDBServerCL) or add it to PATH, then retry with --runner jlink.",
+            )
         if platform.system() != "Linux":
             return reports
 
@@ -960,8 +992,8 @@ def ensure_probes(
         if needs_windows_driver_install(wanted) and selected not in ("jlink", "jlinkexe"):
             if not windows_is_admin():
                 die(
-                    "Windows debug driver is not usable yet. "
-                    "Unplug and replug the USB cable, then retry."
+                    "Windows debug driver is not usable yet.",
+                    hint="Unplug and replug the USB cable, then retry. If it persists, run setup-zephyr --ensure-probes from an Administrator terminal.",
                 )
             install_windows_probe_drivers(wanted, runner=selected)
     elif platform.system() == "Linux":
@@ -981,12 +1013,14 @@ def ensure_probes(
         if not report.runner_ok:
             die(
                 f"{report.board}: no flash runner found "
-                f"({'OpenOCD' if report.probe == 'xds110' else 'CubeProgrammer, OpenOCD, or J-Link'})"
+                f"({'OpenOCD' if report.probe == 'xds110' else 'CubeProgrammer, OpenOCD, or J-Link'})",
+                hint="Install STM32CubeProgrammer / OpenOCD / SEGGER J-Link or re-run setup-zephyr --ensure, then retry.",
             )
         if report.connected and not report.driver_ok:
             die(
                 f"{report.board}: {report.probe} is connected but the debug driver is not usable. "
-                f"{report.detail}. Unplug and replug the USB cable, then retry."
+                f"{report.detail}.",
+                hint="Unplug and replug the USB cable, then retry. If it persists, run setup-zephyr --ensure-probes.",
             )
         if not report.connected:
             warn(f"{report.board}: {report.probe} not connected ({report.detail})")
@@ -1011,10 +1045,19 @@ def require_board_flash_tools(
     report = reports[0]
     if selected:
         if not runner_available(selected, sdk_path=sdk_path):
-            die(f"{board}: requested runner '{selected}' is not available")
+            die(
+                f"{board}: requested runner '{selected}' is not available",
+                hint=f"Install the {selected} runner or retry without --runner so the board default is used.",
+            )
         if selected.lower() in ("jlink", "jlinkexe"):
             return
     elif not report.runner_ok:
-        die(f"{board}: flash/debug runner missing")
+        die(
+            f"{board}: flash/debug runner missing",
+            hint="Run setup-zephyr --ensure and --ensure-probes, then retry.",
+        )
     if report.connected and not report.driver_ok:
-        die(f"{board}: probe driver not ready ({report.detail})")
+        die(
+            f"{board}: probe driver not ready ({report.detail})",
+            hint="Run setup-zephyr --ensure-probes (Administrator/root may be required), then retry.",
+        )

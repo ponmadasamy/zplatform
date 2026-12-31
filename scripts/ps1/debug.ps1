@@ -15,12 +15,24 @@ param(
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\common.ps1"
 
+$HelpCmd = ".\scripts\ps1\debug.ps1"
+
 if ($Help) {
     Write-Host @"
 Usage:
-  .\scripts\ps1\debug.ps1 [demo|sample <name>] [-Board BOARD] [-Config CFG] [-Runner NAME]
+  .\scripts\ps1\debug.ps1 [demo|sample <name>] [-Board BOARD] [-Config CFG]
+                          [-Runner NAME] [-Batch]
 
-  Never rebuilds - attaches GDB to an existing ELF.
+Attach GDB to an existing ELF. Never rebuilds.
+
+Options:
+  -Board BOARD      Target board (default: $($script:ZPlatformDefaultBoard))
+  -Config CFG       default|debug|release|profile|mcuboot (same config you built)
+  -Runner NAME      Override runner (openocd|jlink|...)
+  -Batch            Non-interactive smoke: print pc/bt and quit (for CI / script checks)
+  -Help             Show this help
+
+  No app args: debug the last build from build/.zplatform-last-build.
   Pick the same -Config you built (default vs mcuboot use different load addresses).
 
   Default runner follows the board; nrf52840dk/nrf52840 uses J-Link.
@@ -32,12 +44,20 @@ Usage:
   - GDB attaches halted; type 'c' to continue, 'monitor reset halt' to reset.
   - Quit with 'quit'.
 
-  -Batch   Non-interactive smoke: print pc/bt and quit (for CI / script checks).
-
 Examples:
   .\scripts\ps1\debug.ps1 demo -Config default
   .\scripts\ps1\debug.ps1 sample gpio
   .\scripts\ps1\debug.ps1 sample gpio -Batch
+  .\scripts\ps1\debug.ps1 demo -Board nrf52840dk/nrf52840
+
+Prerequisites:
+  Build the app first (debug never builds); connect the board/probe.
+  Missing probe drivers: .\scripts\ps1\setup-zephyr.ps1 -EnsureProbes
+
+Related:
+  .\scripts\ps1\build.ps1 -Help
+  .\scripts\ps1\flash.ps1 -Help
+  docs/boards/
 "@
     exit 0
 }
@@ -67,7 +87,7 @@ function Get-RunnerTools {
     param([string]$BuildDir)
     $yaml = Join-Path $BuildDir "zephyr\runners.yaml"
     if (-not (Test-Path $yaml)) {
-        throw "runners.yaml missing at $yaml - build the app first"
+        Fail-ZPlatform "runners.yaml missing at $yaml" -Next "Rebuild the app, then retry debug:`n  .\scripts\ps1\build.ps1 demo -Board $($script:ZPlatformDefaultBoard)"
     }
     $text = Get-Content $yaml -Raw
     $gdb = [regex]::Match($text, '(?m)^\s*gdb:\s*(.+)\s*$').Groups[1].Value.Trim()
@@ -77,9 +97,15 @@ function Get-RunnerTools {
     foreach ($m in [regex]::Matches($text, '(?m)^\s*-\s*(C:/[^\r\n]+openocd/scripts)\s*$')) {
         $search += $m.Groups[1].Value.Trim()
     }
-    if (-not $gdb -or -not (Test-Path $gdb)) { throw "gdb path not found in runners.yaml: $gdb" }
-    if (-not $openocd -or -not (Test-Path $openocd)) { throw "openocd path not found in runners.yaml: $openocd" }
-    if (-not $cfg -or -not (Test-Path $cfg)) { throw "openocd --config not found: $cfg" }
+    if (-not $gdb -or -not (Test-Path $gdb)) {
+        Fail-ZPlatform "gdb path not found in runners.yaml: $gdb" -Next "Repair the environment/toolchain, then retry:`n  .\scripts\ps1\setup-zephyr.ps1 -Ensure"
+    }
+    if (-not $openocd -or -not (Test-Path $openocd)) {
+        Fail-ZPlatform "openocd path not found in runners.yaml: $openocd" -Next "Repair the environment/toolchain, then retry:`n  .\scripts\ps1\setup-zephyr.ps1 -Ensure"
+    }
+    if (-not $cfg -or -not (Test-Path $cfg)) {
+        Fail-ZPlatform "openocd --config not found: $cfg" -Next "Rebuild the app, or try another runner with -Runner jlink."
+    }
     return [pscustomobject]@{
         Gdb     = $gdb
         OpenOcd = $openocd
@@ -93,16 +119,20 @@ function Get-JLinkDebugTools {
     param([string]$BuildDir)
     $yaml = Join-Path $BuildDir "zephyr\runners.yaml"
     if (-not (Test-Path $yaml)) {
-        throw "runners.yaml missing at $yaml - build the app first"
+        Fail-ZPlatform "runners.yaml missing at $yaml" -Next "Rebuild the app, then retry debug:`n  .\scripts\ps1\build.ps1 demo -Board $($script:ZPlatformDefaultBoard)"
     }
     $text = Get-Content $yaml -Raw
     $gdb = [regex]::Match($text, '(?m)^\s*gdb:\s*(.+?)\s*$').Groups[1].Value.Trim()
-    if (-not $gdb -or -not (Test-Path $gdb)) { throw "gdb path not found in runners.yaml: $gdb" }
+    if (-not $gdb -or -not (Test-Path $gdb)) {
+        Fail-ZPlatform "gdb path not found in runners.yaml: $gdb" -Next "Repair the environment/toolchain, then retry:`n  .\scripts\ps1\setup-zephyr.ps1 -Ensure"
+    }
 
     $block = [regex]::Match($text, '(?ms)^  jlink:\s*\r?\n((?:    .*(?:\r?\n|$))*)').Groups[1].Value
     $device = [regex]::Match($block, '--device=([^\s"]+)').Groups[1].Value.Trim()
     $speed = [regex]::Match($block, '--speed=([^\s"]+)').Groups[1].Value.Trim()
-    if (-not $device) { throw "runners.yaml missing jlink --device" }
+    if (-not $device) {
+        Fail-ZPlatform "runners.yaml missing jlink --device" -Next "Rebuild the app so runners.yaml is regenerated, then retry debug."
+    }
     if (-not $speed) { $speed = "auto" }
 
     $server = $null
@@ -128,7 +158,9 @@ function Get-JLinkDebugTools {
             if ($server) { break }
         }
     }
-    if (-not $server) { throw "J-Link GDB server not found - install SEGGER J-Link or add it to PATH" }
+    if (-not $server) {
+        Fail-ZPlatform "J-Link GDB server not found" -Next "Install SEGGER J-Link or add JLinkGDBServerCL.exe to PATH, then retry:`n  .\scripts\ps1\setup-zephyr.ps1 -EnsureProbes -Board nrf52840dk/nrf52840"
+    }
 
     return [pscustomobject]@{
         Gdb       = $gdb
@@ -172,7 +204,7 @@ function Start-JLinkDebugServer {
         if (Test-Path $errLog) { $tail += Get-Content $errLog -Raw }
         if (Test-Path $outLog) { $tail += Get-Content $outLog -Raw }
         if (-not $tail) { $tail = @("(no log)") }
-        throw "J-Link GDB server did not open port $Port.`n$($tail -join "`n")"
+        Fail-ZPlatform "J-Link GDB server did not open port $Port.`n$($tail -join "`n")" -Next "Check that the board is connected and no other J-Link/OpenOCD process is using the probe, then retry debug."
     }
 
     Write-Host "J-Link GDB server ready on port $Port"
@@ -219,11 +251,20 @@ function Start-OpenOcdDebugServer {
         if (Test-Path $errLog) { $tail += Get-Content $errLog -Raw }
         if (Test-Path $outLog) { $tail += Get-Content $outLog -Raw }
         if (-not $tail) { $tail = @("(no log)") }
-        throw "OpenOCD did not open GDB port 3333.`n$($tail -join "`n")"
+        Fail-ZPlatform "OpenOCD did not open GDB port 3333.`n$($tail -join "`n")" -Next "Check that the board is connected and no other OpenOCD/J-Link process is using the probe, then retry debug."
     }
 
     Write-Host "OpenOCD GDB server ready on port 3333"
     return $proc
+}
+
+if ($Kind) {
+    if ($Kind -notin @("demo", "sample")) {
+        Fail-ZPlatformUsage "unknown kind '$Kind' (expected demo or sample)" $HelpCmd
+    }
+    if ($Kind -eq "sample" -and -not $Name) {
+        Fail-ZPlatformUsage "sample name required (e.g. sample gpio)" $HelpCmd
+    }
 }
 
 Initialize-ZPlatformEnv
@@ -235,9 +276,11 @@ if ($Kind) {
     $buildDir = $resolved.BuildDir
 } else {
     $meta = Read-ZPlatformLastBuild
-    if (-not $meta) { throw "no previous build - build first" }
+    if (-not $meta) {
+        Fail-ZPlatform "no previous build" -Next "Build an app first, or pass demo|sample:`n  .\scripts\ps1\build.ps1 demo -Board $($script:ZPlatformDefaultBoard)`n  .\scripts\ps1\debug.ps1 demo -Board $($script:ZPlatformDefaultBoard)"
+    }
     if ($Board -and $Board -ne $meta.board) {
-        throw "saved build targets $($meta.board); select a $Board build with demo|sample"
+        Fail-ZPlatform "saved build targets $($meta.board); cannot use it for board $Board" -Next "Select a $Board build explicitly:`n  .\scripts\ps1\debug.ps1 demo -Board $Board"
     }
     if ($Config -and $Config -ne $meta.configuration) {
         if (-not $Board) { $Board = $meta.board }
@@ -248,7 +291,8 @@ if ($Kind) {
         $Board = $meta.board
         $buildDir = $meta.build_dir
         if (-not (Test-Path (Join-Path $buildDir "zephyr"))) {
-            throw "last build missing at $buildDir - rebuild or pass demo|sample -Config"
+            $buildCmd = Get-ZPlatformBuildHint -Board $Board -Kind $meta.kind -Name $meta.application -Config $meta.configuration
+            Fail-ZPlatform "last build missing at $buildDir" -Next "Rebuild it first:`n  $buildCmd"
         }
     }
 }
@@ -263,7 +307,9 @@ if ($Runner) { $probeArgs += @("--runner", $Runner) }
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $elf = Join-Path $buildDir "zephyr\zephyr.elf"
-if (-not (Test-Path $elf)) { throw "ELF missing: $elf - build first" }
+if (-not (Test-Path $elf)) {
+    Fail-ZPlatform "ELF missing: $elf" -Next "Rebuild the app first:`n  .\scripts\ps1\build.ps1 demo -Board $Board"
+}
 
 # J-Link batch mode starts its GDB server directly so the diagnostic
 # commands match the OpenOCD -Batch path.
@@ -294,7 +340,7 @@ if ($Runner -and $Runner -in @("jlink", "jlinkexe") -and $Batch) {
 
         & $jlinkTools.Gdb @gdbArgs
         if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) {
-            throw "gdb exited with $LASTEXITCODE"
+            Fail-ZPlatform "gdb exited with $LASTEXITCODE" -Next "Check the GDB/server output above and the board connection, then retry debug."
         }
     } finally {
         if ($jlinkProc -and -not $jlinkProc.HasExited) {
@@ -345,7 +391,7 @@ try {
 
     & $tools.Gdb @gdbArgs
     if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) {
-        throw "gdb exited with $LASTEXITCODE"
+        Fail-ZPlatform "gdb exited with $LASTEXITCODE" -Next "Check the GDB/server output above and the board connection, then retry debug."
     }
 } finally {
     if ($ocdProc -and -not $ocdProc.HasExited) {

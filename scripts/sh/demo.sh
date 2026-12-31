@@ -20,17 +20,41 @@ Usage:
   $0 [--board BOARD] [--build] [--flash] [--debug]
      [--clean|--clean-all] [--debug-cfg|--release]
 
-Standalone per-board demo (demo/<board>/). Default action: --build.
+Build, flash, or debug the standalone per-board demo (demo/<board>/),
+whole-flash link - not MCUboot. Default action: --build.
 
-  --clean       Before build: remove this config's tree only
-  --clean-all   Before build: remove entire build/<board>/
+Options:
+  --board BOARD   Target board (default: ${ZPLATFORM_DEFAULT_BOARD})
+  --build         Build demo (default if no --flash/--debug given)
+  --flash         Flash this demo config (builds first if tree missing)
+  --debug         Attach debugger to this demo ELF
+  --clean         Before build: remove this config's tree only
+  --clean-all     Before build: remove entire build/<board>/
+  --debug-cfg     Build config=debug
+  --release       Build config=release
+  -h, --help      Show this help
+
+Examples:
+  ./scripts/sh/demo.sh --board stm3210e_eval --clean
+  ./scripts/sh/demo.sh --board stm3210e_eval --build --flash
+  ./scripts/sh/demo.sh --board nrf52840dk/nrf52840 --flash
+  ./scripts/sh/demo.sh --flash
+
+Prerequisites:
+  Run ./scripts/sh/setup-zephyr.sh --ensure once per machine/checkout.
+  Flash/debug need a connected board and debug probe.
 
 Standalone clean:
   ./scripts/sh/clean.sh demo --board BOARD --config default
   ./scripts/sh/clean.sh --board BOARD
   ./scripts/sh/clean.sh --all
 
-MCUboot flow: ./scripts/sh/mcuboot_demo.sh --help
+Related:
+  ./scripts/sh/build.sh --help
+  ./scripts/sh/flash.sh --help
+  ./scripts/sh/debug.sh --help
+  ./scripts/sh/mcuboot_demo.sh --help
+  docs/boards/
 EOF
 }
 
@@ -45,7 +69,11 @@ RELEASE=0
 
 while [[ $# -gt 0 ]]; do
 	case "$1" in
-	--board) BOARD="$2"; shift 2 ;;
+	--board)
+		[[ $# -ge 2 ]] || zplatform_usage_error "--board requires a board name" "$0"
+		BOARD="$2"
+		shift 2
+		;;
 	--build) DO_BUILD=1; shift ;;
 	--flash) DO_FLASH=1; shift ;;
 	--debug) DO_DEBUG=1; shift ;;
@@ -54,13 +82,15 @@ while [[ $# -gt 0 ]]; do
 	--debug-cfg) DEBUG_CFG=1; shift ;;
 	--release) RELEASE=1; shift ;;
 	-h|--help) usage; exit 0 ;;
-	*) echo "error: unknown argument: $1" >&2; usage; exit 1 ;;
+	*) zplatform_usage_error "unknown argument: $1" "$0" ;;
 	esac
 done
 
 if [[ "${CLEAN}" -eq 1 && "${CLEAN_ALL}" -eq 1 ]]; then
-	echo "error: use only one of --clean or --clean-all" >&2
-	exit 1
+	zplatform_usage_error "use only one of --clean or --clean-all" "$0"
+fi
+if [[ "${DEBUG_CFG}" -eq 1 && "${RELEASE}" -eq 1 ]]; then
+	zplatform_usage_error "use only one of --debug-cfg or --release" "$0"
 fi
 
 if [[ "${DO_BUILD}" -eq 0 && "${DO_FLASH}" -eq 0 && "${DO_DEBUG}" -eq 0 ]]; then

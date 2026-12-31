@@ -8,6 +8,47 @@ set -euo pipefail
 
 ZPLATFORM_DEFAULT_BOARD="${ZPLATFORM_DEFAULT_BOARD:-stm3210e_eval}"
 
+# Shared failure output: ERROR + optional actionable Next step.
+zplatform_fail() {
+	local msg="${1:-}" next="${2:-}" code="${3:-1}"
+	printf 'ERROR: %s\n' "${msg}" >&2
+	if [[ -n "${next}" ]]; then
+		printf 'Next: %s\n' "${next}" >&2
+	fi
+	exit "${code}"
+}
+
+# Usage errors exit 2 and point at the script's own help.
+zplatform_usage_error() {
+	local msg="${1:-}" script="${2:-$0}"
+	printf 'ERROR: %s\n' "${msg}" >&2
+	printf 'Run: %s --help\n' "${script}" >&2
+	exit 2
+}
+
+zplatform_build_hint() {
+	local board="$1" kind="$2" name="${3:-}" cfg="${4:-default}"
+	if [[ "${cfg}" == "profile" ]]; then
+		if [[ "${kind}" == "sample" ]]; then
+			printf './scripts/sh/profile.sh sample %s --board %s\n' "${name}" "${board}"
+		else
+			printf './scripts/sh/profile.sh demo --board %s\n' "${board}"
+		fi
+		return 0
+	fi
+	local hint="./scripts/sh/build.sh ${kind}"
+	if [[ "${kind}" == "sample" && -n "${name}" ]]; then
+		hint+=" ${name}"
+	fi
+	hint+=" --board ${board}"
+	case "${cfg}" in
+	debug) hint+=" --debug" ;;
+	release) hint+=" --release" ;;
+	mcuboot) hint+=" --mcuboot" ;;
+	esac
+	printf '%s\n' "${hint}"
+}
+
 zplatform_root() {
 	local here
 	# scripts/sh -> repository root
@@ -58,7 +99,9 @@ zplatform_bootstrap_env() {
 	root="$(zplatform_root)"
 	# Always go through setup to create venv / validate pins.
 	if [[ ! -x "$(zplatform_venv_python 2>/dev/null || true)" ]]; then
-		bash "${root}/scripts/sh/setup-zephyr.sh" --ensure
+		if ! bash "${root}/scripts/sh/setup-zephyr.sh" --ensure; then
+			zplatform_fail "environment bootstrap failed" "Repair the environment first:\n  ./scripts/sh/setup-zephyr.sh --ensure\n  ./scripts/sh/setup-zephyr.sh --status"
+		fi
 	fi
 }
 
@@ -76,7 +119,9 @@ zplatform_setup_env() {
 	zplatform_bootstrap_env
 	py="$(zplatform_venv_python)"
 
-	env_json="$("${py}" "${root}/scripts/env/zplatform_env.py" --ensure --print-env)"
+	if ! env_json="$("${py}" "${root}/scripts/env/zplatform_env.py" --ensure --print-env)"; then
+		zplatform_fail "environment ensure failed" "Inspect the environment, then retry:\n  ./scripts/sh/setup-zephyr.sh --status\n  ./scripts/sh/setup-zephyr.sh --ensure"
+	fi
 	eval "$(echo "${env_json}" | "${py}" -c '
 import sys, json
 d = json.load(sys.stdin)
@@ -97,8 +142,7 @@ print("export ZPLATFORM_ENV_READY=1")
 ')"
 
 	if [[ -z "${ZEPHYR_BASE:-}" || ! -d "${ZEPHYR_BASE}" ]]; then
-		echo "error: ZEPHYR_BASE not established by environment manager" >&2
-		return 1
+		zplatform_fail "ZEPHYR_BASE not established by environment manager" "Repair the workspace first:\n  ./scripts/sh/setup-zephyr.sh --ensure\n  ./scripts/sh/setup-zephyr.sh --status"
 	fi
 }
 
@@ -132,8 +176,7 @@ zplatform_write_fingerprint() {
 zplatform_require_cmd() {
 	local cmd="$1"
 	if ! command -v "${cmd}" >/dev/null 2>&1; then
-		echo "error: required command not found: ${cmd}" >&2
-		return 1
+		zplatform_fail "required command not found: ${cmd}" "Install ${cmd} or repair the environment:\n  ./scripts/sh/setup-zephyr.sh --ensure"
 	fi
 }
 
@@ -142,13 +185,33 @@ zplatform_west() {
 	# Run from repo root (same drive as app/build). ZEPHYR_BASE locates the
 	# west workspace — avoids Windows cross-drive os.path.relpath failures
 	# when the workspace is on C: and this clone is on another drive.
-	local w root
+	local w root verb hint
 	w="$(zplatform_venv_west)"
 	root="$(zplatform_root)"
-	(
+	if ! (
 		cd "${root}"
 		"${w}" "$@"
-	)
+	); then
+		verb="${1:-west}"
+		case "${verb}" in
+		build)
+			hint="Fix the compiler/CMake error shown above, then re-run the build.\n  ./scripts/sh/setup-zephyr.sh --status"
+			;;
+		flash)
+			hint="Check the board/probe connection, then retry flash.\n  ./scripts/sh/setup-zephyr.sh --ensure-probes"
+			;;
+		debug)
+			hint="Check the board/probe connection and runner, then retry debug (e.g. --runner jlink).\n  ./scripts/sh/setup-zephyr.sh --ensure-probes"
+			;;
+		twister)
+			hint="Check the test path/board and that the repo and west workspace are on the same drive."
+			;;
+		*)
+			hint="Inspect the west output above, then retry.\n  ./scripts/sh/setup-zephyr.sh --status"
+			;;
+		esac
+		zplatform_fail "west ${verb} failed" "${hint}"
+	fi
 }
 
 zplatform_resolve_app() {
@@ -164,37 +227,47 @@ zplatform_resolve_app() {
 		APP_NAME="demo"
 		APP_PATH="${root}/demo/${board}"
 		if [[ ! -d "${APP_PATH}" ]]; then
-			echo "error: no demo for board '${board}' (expected ${APP_PATH})" >&2
-			return 1
+			local boards
+			boards="$(cd "${root}/demo" 2>/dev/null && find . -name CMakeLists.txt -printf '%h\n' 2>/dev/null | sed 's|^\./||' | sort | tr '\n' ' ' || true)"
+			local next="See docs/boards/ for supported boards."
+			if [[ -n "${boards}" ]]; then
+				next="Available boards: ${boards% }"
+			fi
+			zplatform_fail "no demo for board '${board}' (expected ${APP_PATH})" "${next}"
 		fi
 		;;
 	sample)
 		if [[ -z "${name}" ]]; then
-			echo "error: sample name required (e.g. board_bringup)" >&2
-			return 1
+			zplatform_fail "sample name required (e.g. sample gpio)" "Pass a sample name, e.g. sample gpio\n  Run: $0 --help"
 		fi
 		APP_KIND="sample"
 		APP_NAME="${name}"
 		APP_PATH="${root}/samples/${name}"
+		if [[ ! -d "${APP_PATH}" ]]; then
+			local samples
+			samples="$(ls -1 "${root}/samples" 2>/dev/null | tr '\n' ' ' || true)"
+			local next="See samples/ for available samples."
+			if [[ -n "${samples}" ]]; then
+				next="Available samples: ${samples% }"
+			fi
+			zplatform_fail "sample '${name}' not found (expected ${APP_PATH})" "${next}\n  Run: $0 --help"
+		fi
 		;;
 	test)
 		if [[ -z "${name}" ]]; then
-			echo "error: test path required" >&2
-			return 1
+			zplatform_fail "test path required" "Pass a test path under tests/, e.g. platform/smoke\n  Run: $0 --help"
 		fi
 		APP_KIND="test"
 		APP_NAME="${name}"
 		APP_PATH="${root}/tests/${name}"
 		;;
 	*)
-		echo "error: unknown application kind '${kind}' (demo|sample|test)" >&2
-		return 1
+		zplatform_fail "unknown application kind '${kind}' (expected demo|sample|test)" "Run: $0 --help"
 		;;
 	esac
 
 	if [[ ! -d "${APP_PATH}" ]]; then
-		echo "error: application not found: ${APP_PATH}" >&2
-		return 1
+		zplatform_fail "application not found: ${APP_PATH}" "Run: $0 --help"
 	fi
 }
 
@@ -216,8 +289,7 @@ zplatform_build_dir() {
 		;;
 	sample)
 		if [[ -z "${name}" ]]; then
-			echo "error: sample name required for build dir" >&2
-			return 1
+			zplatform_fail "sample name required for build dir" "Pass a sample name, e.g. sample gpio\n  Run: $0 --help"
 		fi
 		echo "${root}/build/${board}/sample/${name}/${cfg}"
 		;;
@@ -226,8 +298,7 @@ zplatform_build_dir() {
 		echo "${root}/build/${board}/boot/${name}/${cfg}"
 		;;
 	*)
-		echo "error: unknown kind '${kind}' for build dir" >&2
-		return 1
+		zplatform_fail "unknown kind '${kind}' for build dir (expected demo, sample, or boot)" "Run: $0 --help"
 		;;
 	esac
 }
@@ -242,7 +313,7 @@ zplatform_app_parent_dir() {
 	demo) echo "${root}/build/${board}/demo" ;;
 	sample) echo "${root}/build/${board}/sample/${name}" ;;
 	boot) echo "${root}/build/${board}/boot/${name:-mcuboot}" ;;
-	*) echo "error: unknown kind '${kind}'" >&2; return 1 ;;
+	*) zplatform_fail "unknown kind '${kind}' (expected demo, sample, or boot)" "Run: $0 --help" ;;
 	esac
 }
 
@@ -278,7 +349,7 @@ zplatform_remove_build() {
 		--kind) kind="$2"; shift 2 ;;
 		--name) name="$2"; shift 2 ;;
 		--config) cfg="$2"; shift 2 ;;
-		*) echo "error: zplatform_remove_build: unknown arg $1" >&2; return 1 ;;
+		*) zplatform_fail "zplatform_remove_build: unknown arg $1" "Run: $0 --help" ;;
 		esac
 	done
 
@@ -293,8 +364,7 @@ zplatform_remove_build() {
 	fi
 
 	if [[ -z "${board}" ]]; then
-		echo "error: --board required unless --all" >&2
-		return 1
+		zplatform_fail "--board required unless --all" "Pass --board BOARD or --all\n  Run: $0 --help"
 	fi
 
 	if [[ -z "${kind}" ]]; then
@@ -339,8 +409,9 @@ zplatform_resolve_build_dir() {
 		if [[ ! -d "${BUILD_DIR}/zephyr" ]]; then
 			avail=()
 			mapfile -t avail < <(zplatform_list_configs "${board}" "${kind}" "${name}")
-			echo "error: no build at ${BUILD_DIR} (available: ${avail[*]:-none})" >&2
-			return 1
+			local hint
+			hint="$(zplatform_build_hint "${board}" "${kind}" "${name}" "${cfg}")"
+			zplatform_fail "no build at ${BUILD_DIR} (available: ${avail[*]:-none})" "Build it first:\n  ${hint}"
 		fi
 		CFG="${cfg}"
 		return 0
@@ -365,8 +436,9 @@ zplatform_resolve_build_dir() {
 	mapfile -t avail < <(zplatform_list_configs "${board}" "${kind}" "${name}")
 	count="${#avail[@]}"
 	if [[ "${count}" -eq 0 ]]; then
-		echo "error: no builds for ${kind}/${name} on ${board} — run build first" >&2
-		return 1
+		local hint
+		hint="$(zplatform_build_hint "${board}" "${kind}" "${name}" "default")"
+		zplatform_fail "no builds for ${kind}/${name} on ${board}" "Build it first:\n  ${hint}"
 	fi
 	if [[ "${count}" -eq 1 ]]; then
 		CFG="${avail[0]}"
@@ -380,8 +452,7 @@ zplatform_resolve_build_dir() {
 			return 0
 		fi
 	done
-	echo "error: multiple configs for ${kind}/${name} on ${board} (${avail[*]}) — pass --config" >&2
-	return 1
+	zplatform_fail "multiple configs for ${kind}/${name} on ${board} (${avail[*]})" "Pass --config CONFIG (available: ${avail[*]})"
 }
 
 zplatform_write_last_build() {
@@ -404,8 +475,7 @@ zplatform_read_last_build() {
 	root="$(zplatform_root)"
 	meta="${root}/build/.zplatform-last-build"
 	if [[ ! -f "${meta}" ]]; then
-		echo "error: no previous build metadata at ${meta}" >&2
-		return 1
+		zplatform_fail "no previous build metadata at ${meta}" "Build an app first, or pass demo|sample:\n  ./scripts/sh/build.sh demo --board ${ZPLATFORM_DEFAULT_BOARD}"
 	fi
 	# shellcheck disable=SC1090
 	source "${meta}"

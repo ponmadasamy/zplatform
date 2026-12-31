@@ -5,7 +5,7 @@ rem
 rem Shared helpers for scripts\cmd (Windows cmd.exe / when PowerShell is blocked).
 rem Usage: call "%~dp0common.cmd" <action> [args...]
 rem Actions: init, ensure_venv, setup_env, resolve_app, build_dir, app_parent_dir,
-rem          remove_build, write_last_build, west
+rem          remove_build, write_last_build, west, fail
 
 set "ZP_ACTION=%~1"
 if "%ZP_ACTION%"=="" (
@@ -45,13 +45,18 @@ if "%ZPLATFORM_ENV_READY%"=="1" if defined ZEPHYR_BASE if exist "%ZEPHYR_BASE%" 
 call "%~f0" ensure_venv
 if errorlevel 1 exit /b 1
 if not exist "%ZPLATFORM_PY%" (
-  echo ERROR: missing "%ZPLATFORM_PY%" - run scripts\cmd\setup-zephyr.cmd first 1>&2
+  echo ERROR: missing "%ZPLATFORM_PY%" 1>&2
+  echo Next: Create the environment first: 1>&2
+  echo   scripts\cmd\setup-zephyr.cmd --ensure 1>&2
   exit /b 1
 )
 set "ZP_ENV_BAT=%TEMP%\zplatform-env-%RANDOM%.cmd"
 "%ZPLATFORM_PY%" "%ZPLATFORM_ENV_PY%" --ensure --print-env-cmd > "%ZP_ENV_BAT%"
 if errorlevel 1 (
   echo ERROR: environment ensure failed 1>&2
+  echo Next: Inspect the environment, then retry: 1>&2
+  echo   scripts\cmd\setup-zephyr.cmd --status 1>&2
+  echo   scripts\cmd\setup-zephyr.cmd --ensure 1>&2
   if exist "%ZP_ENV_BAT%" del "%ZP_ENV_BAT%"
   exit /b 1
 )
@@ -59,7 +64,10 @@ call "%ZP_ENV_BAT%"
 del "%ZP_ENV_BAT%" >nul 2>&1
 set "ZPLATFORM_ENV_READY=1"
 if not defined ZEPHYR_BASE (
-  echo ERROR: ZEPHYR_BASE not set 1>&2
+  echo ERROR: ZEPHYR_BASE not set by environment manager 1>&2
+  echo Next: Repair the workspace: 1>&2
+  echo   scripts\cmd\setup-zephyr.cmd --ensure 1>&2
+  echo   scripts\cmd\setup-zephyr.cmd --status 1>&2
   exit /b 1
 )
 exit /b 0
@@ -77,7 +85,8 @@ if /i not "%APP_KIND%"=="demo" goto resolve_app_sample
 set "APP_NAME=demo"
 set "APP_PATH=%ZPLATFORM_ROOT%\demo\%ZP_RA_BOARD%"
 if not exist "%APP_PATH%" (
-  echo ERROR: no demo for board (expected %APP_PATH%^) 1>&2
+  echo ERROR: no demo for board "%ZP_RA_BOARD%" ^(expected %APP_PATH%^) 1>&2
+  echo Next: Check available board demos under demo\ or docs\boards\ and pass --board BOARD 1>&2
   exit /b 1
 )
 exit /b 0
@@ -86,18 +95,21 @@ exit /b 0
 if /i not "%APP_KIND%"=="sample" goto resolve_app_bad
 if "%ZP_RA_NAME%"=="" (
   echo ERROR: sample name required 1>&2
+  echo Next: Pass a sample name, e.g. sample gpio. Run this script with --help for usage. 1>&2
   exit /b 1
 )
 set "APP_NAME=%ZP_RA_NAME%"
 set "APP_PATH=%ZPLATFORM_ROOT%\samples\%ZP_RA_NAME%"
 if not exist "%APP_PATH%" (
-  echo ERROR: sample not found (expected %APP_PATH%^) 1>&2
+  echo ERROR: sample "%ZP_RA_NAME%" not found ^(expected %APP_PATH%^) 1>&2
+  echo Next: Check samples\ for available sample names. Run this script with --help for usage. 1>&2
   exit /b 1
 )
 exit /b 0
 
 :resolve_app_bad
-echo ERROR: unknown kind "%APP_KIND%" 1>&2
+echo ERROR: unknown kind "%APP_KIND%" ^(expected demo or sample^) 1>&2
+echo Next: Run this script with --help for usage. 1>&2
 exit /b 1
 
 :build_dir
@@ -122,7 +134,8 @@ if /i "%~2"=="boot" (
   )
   exit /b 0
 )
-echo ERROR: unknown kind "%~2" for build_dir 1>&2
+echo ERROR: unknown kind "%~2" for build_dir ^(expected demo, sample, or boot^) 1>&2
+echo Next: Run this script with --help for usage. 1>&2
 exit /b 1
 
 :app_parent_dir
@@ -144,7 +157,8 @@ if /i "%~2"=="boot" (
   )
   exit /b 0
 )
-echo ERROR: unknown kind "%~2" for app_parent_dir 1>&2
+echo ERROR: unknown kind "%~2" for app_parent_dir ^(expected demo, sample, or boot^) 1>&2
+echo Next: Run this script with --help for usage. 1>&2
 exit /b 1
 
 :remove_build
@@ -165,6 +179,7 @@ if defined ZP_CLEAN_ALL (
 )
 if not defined ZP_CLEAN_BOARD (
   echo ERROR: ZP_CLEAN_BOARD required unless ZP_CLEAN_ALL 1>&2
+  echo Next: Pass --board BOARD or --all. Run this script with --help for usage. 1>&2
   exit /b 1
 )
 if not defined ZP_CLEAN_KIND (
@@ -214,10 +229,14 @@ exit /b 0
 rem Caller must set WEST_CMDLINE (e.g. build -b ...)
 if not exist "%ZPLATFORM_WEST_EXE%" (
   echo ERROR: missing "%ZPLATFORM_WEST_EXE%" 1>&2
+  echo Next: Create the environment first: 1>&2
+  echo   scripts\cmd\setup-zephyr.cmd --ensure 1>&2
   exit /b 1
 )
 if not defined ZPLATFORM_WEST_WORKSPACE (
-  echo ERROR: ZPLATFORM_WEST_WORKSPACE not set - call setup_env first 1>&2
+  echo ERROR: ZPLATFORM_WEST_WORKSPACE not set 1>&2
+  echo Next: Initialize the environment first: 1>&2
+  echo   scripts\cmd\setup-zephyr.cmd --ensure 1>&2
   exit /b 1
 )
 if not defined WEST_CMDLINE (
@@ -230,3 +249,17 @@ set "ERR=%ERRORLEVEL%"
 popd
 set "WEST_CMDLINE="
 exit /b %ERR%
+
+:fail
+rem Shared failure output. Caller sets:
+rem   ZP_FAIL_MSG  required message text
+rem   ZP_FAIL_NEXT optional actionable next step
+rem   ZP_FAIL_CODE optional exit code (default 1; usage errors use 2)
+if not defined ZP_FAIL_CODE set "ZP_FAIL_CODE=1"
+if defined ZP_FAIL_MSG echo ERROR: %ZP_FAIL_MSG% 1>&2
+if defined ZP_FAIL_NEXT echo Next: %ZP_FAIL_NEXT% 1>&2
+set "ZP_FAIL_MSG="
+set "ZP_FAIL_NEXT="
+set "ZP_FAIL_RC=%ZP_FAIL_CODE%"
+set "ZP_FAIL_CODE="
+exit /b %ZP_FAIL_RC%

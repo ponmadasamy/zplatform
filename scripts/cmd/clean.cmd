@@ -13,9 +13,10 @@ rem   scripts\cmd\clean.cmd sample gpio --board stm3210e_eval
 set "ZP_CMD=%~dp0"
 call "%ZP_CMD%common.cmd" init
 
-if "%~1"=="" goto usage
-if /i "%~1"=="--help" goto usage
-if /i "%~1"=="-h" goto usage
+if "%~1"=="" goto missing_arg
+if /i "%~1"=="--help" goto help
+if /i "%~1"=="-h" goto help
+if /i "%~1"=="-Help" goto help
 
 set "ALL="
 set "BOARD="
@@ -26,7 +27,11 @@ set "CFG="
 if /i "%~1"=="--all" (
   set "ALL=1"
   shift
-  goto after_kind
+  if not "%~1"=="" (
+    echo ERROR: --all cannot be combined with --board / kind / --config 1>&2
+    goto usage_error
+  )
+  goto do_all
 )
 if /i "%~1"=="--board" goto take_board_only
 if /i "%~1"=="demo" goto take_demo
@@ -38,12 +43,16 @@ goto usage_error
 :take_board_only
 set "BOARD=%~2"
 if not defined BOARD (
-  echo ERROR: --board requires a name 1>&2
-  exit /b 1
+  echo ERROR: --board requires a board name 1>&2
+  goto usage_error
+)
+if /i "!BOARD:~0,2!"=="--" (
+  echo ERROR: --board requires a board name 1>&2
+  goto usage_error
 )
 shift
 shift
-goto after_kind
+goto parse
 
 :take_demo
 set "KIND=demo"
@@ -77,18 +86,35 @@ goto parse
 if "%~1"=="" goto after_kind
 if /i "%~1"=="--board" (
   set "BOARD=%~2"
+  if not defined BOARD (
+    echo ERROR: --board requires a board name 1>&2
+    goto usage_error
+  )
+  if /i "!BOARD:~0,2!"=="--" (
+    echo ERROR: --board requires a board name 1>&2
+    goto usage_error
+  )
   shift
   shift
   goto parse
 )
 if /i "%~1"=="--config" (
   set "CFG=%~2"
+  if not defined CFG (
+    echo ERROR: --config requires a config name 1>&2
+    goto usage_error
+  )
+  if /i "!CFG:~0,2!"=="--" (
+    echo ERROR: --config requires a config name 1>&2
+    goto usage_error
+  )
   shift
   shift
   goto parse
 )
-if /i "%~1"=="--help" goto usage
-if /i "%~1"=="-h" goto usage
+if /i "%~1"=="--help" goto help
+if /i "%~1"=="-h" goto help
+if /i "%~1"=="-Help" goto help
 echo ERROR: unknown option %~1 1>&2
 goto usage_error
 
@@ -111,16 +137,16 @@ exit /b 0
 
 :do_all
 if defined KIND (
-  echo ERROR: --all cannot be combined with kind / --board / --config 1>&2
-  exit /b 1
+  echo ERROR: --all cannot be combined with --board / kind / --config 1>&2
+  goto usage_error
 )
 if defined BOARD (
-  echo ERROR: --all cannot be combined with kind / --board / --config 1>&2
-  exit /b 1
+  echo ERROR: --all cannot be combined with --board / kind / --config 1>&2
+  goto usage_error
 )
 if defined CFG (
-  echo ERROR: --all cannot be combined with kind / --board / --config 1>&2
-  exit /b 1
+  echo ERROR: --all cannot be combined with --board / kind / --config 1>&2
+  goto usage_error
 )
 set "ZP_CLEAN_ALL=1"
 call "%ZP_CMD%common.cmd" remove_build
@@ -133,28 +159,47 @@ call "%ZP_CMD%common.cmd" remove_build
 echo Cleaned board=%BOARD%
 exit /b 0
 
-:usage
-echo Usage:
-echo   scripts\cmd\clean.cmd --all
-echo   scripts\cmd\clean.cmd --board BOARD
-echo   scripts\cmd\clean.cmd demo [--board BOARD] [--config CFG]
-echo   scripts\cmd\clean.cmd sample NAME [--board BOARD] [--config CFG]
-echo   scripts\cmd\clean.cmd boot [mcuboot] [--board BOARD] [--config CFG]
-echo.
-echo Before-build: scripts\cmd\build.cmd demo --board BOARD --clean
-exit /b 0
-
-:usage_error
-echo Usage:
-echo   scripts\cmd\clean.cmd --all
-echo   scripts\cmd\clean.cmd --board BOARD
-echo   scripts\cmd\clean.cmd demo [--board BOARD] [--config CFG]
-echo   scripts\cmd\clean.cmd sample NAME [--board BOARD] [--config CFG]
-echo   scripts\cmd\clean.cmd boot [mcuboot] [--board BOARD] [--config CFG]
-echo.
-echo Before-build: scripts\cmd\build.cmd demo --board BOARD --clean
-exit /b 1
+:missing_arg
+echo ERROR: specify --all, --board BOARD, or a kind ^(demo^|sample^|boot^) 1>&2
+goto usage_error
 
 :sample_name_required
-echo ERROR: sample name required 1>&2
-exit /b 1
+echo ERROR: sample name required ^(e.g. sample gpio^) 1>&2
+goto usage_error
+
+:usage_error
+echo Run: scripts\cmd\clean.cmd --help 1>&2
+exit /b 2
+
+:help
+echo Usage:
+echo   scripts\cmd\clean.cmd --all
+echo   scripts\cmd\clean.cmd --board BOARD
+echo   scripts\cmd\clean.cmd demo [--board BOARD] [--config CFG]
+echo   scripts\cmd\clean.cmd sample NAME [--board BOARD] [--config CFG]
+echo   scripts\cmd\clean.cmd boot [mcuboot] [--board BOARD] [--config CFG]
+echo.
+echo Remove ZPlatform build outputs.
+echo.
+echo Options:
+echo   --all                 Delete everything under build\ ^(all boards, twister, last-build^)
+echo   --board BOARD         Delete build\^<board^>\ only ^(default board: %ZPLATFORM_DEFAULT_BOARD%^)
+echo   kind [--config CFG]   Targeted: one config, or all configs for that app
+echo   -h, --help            Show this help
+echo.
+echo Examples:
+echo   scripts\cmd\clean.cmd --all
+echo   scripts\cmd\clean.cmd --board stm3210e_eval
+echo   scripts\cmd\clean.cmd demo --board nrf52840dk/nrf52840 --config default
+echo   scripts\cmd\clean.cmd sample gpio --board stm3210e_eval
+echo.
+echo Before-build: scripts\cmd\build.cmd demo --board BOARD --clean
+echo.
+echo Prerequisites:
+echo   None. Clean only removes files under build\.
+echo.
+echo Related:
+echo   scripts\cmd\build.cmd --help
+echo   scripts\cmd\flash.cmd --help
+echo   scripts\cmd\debug.cmd --help
+exit /b 0
