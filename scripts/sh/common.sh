@@ -8,19 +8,14 @@ set -euo pipefail
 
 ZPLATFORM_DEFAULT_BOARD="${ZPLATFORM_DEFAULT_BOARD:-stm3210e_eval}"
 
-# Convert caller-supplied \n sequences into real newlines. Keep other
-# backslashes intact so Windows paths in hints are not rewritten by %b.
-zplatform_expand_nl() {
-	local s="${1-}"
-	printf '%s' "${s//\\n/$'\n'}"
-}
-
 # Shared failure output: ERROR + optional actionable Next step.
+# Callers pass real newlines in hints. Do not rewrite backslash sequences,
+# so interpolated Windows paths such as C:\new\board stay intact.
 zplatform_fail() {
 	local msg="${1:-}" next="${2:-}" code="${3:-1}"
-	printf 'ERROR: %s\n' "$(zplatform_expand_nl "${msg}")" >&2
+	printf 'ERROR: %s\n' "${msg}" >&2
 	if [[ -n "${next}" ]]; then
-		printf 'Next: %s\n' "$(zplatform_expand_nl "${next}")" >&2
+		printf 'Next: %s\n' "${next}" >&2
 	fi
 	exit "${code}"
 }
@@ -107,7 +102,7 @@ zplatform_bootstrap_env() {
 	# Always go through setup to create venv / validate pins.
 	if [[ ! -x "$(zplatform_venv_python 2>/dev/null || true)" ]]; then
 		if ! bash "${root}/scripts/sh/setup-zephyr.sh" --ensure; then
-			zplatform_fail "environment bootstrap failed" "Repair the environment first:\n  ./scripts/sh/setup-zephyr.sh --ensure\n  ./scripts/sh/setup-zephyr.sh --status"
+			zplatform_fail "environment bootstrap failed" "Repair the environment first:"$'\n'"  ./scripts/sh/setup-zephyr.sh --ensure"$'\n'"  ./scripts/sh/setup-zephyr.sh --status"
 		fi
 	fi
 }
@@ -127,7 +122,7 @@ zplatform_setup_env() {
 	py="$(zplatform_venv_python)"
 
 	if ! env_json="$("${py}" "${root}/scripts/env/zplatform_env.py" --ensure --print-env)"; then
-		zplatform_fail "environment ensure failed" "Inspect the environment, then retry:\n  ./scripts/sh/setup-zephyr.sh --status\n  ./scripts/sh/setup-zephyr.sh --ensure"
+		zplatform_fail "environment ensure failed" "Inspect the environment, then retry:"$'\n'"  ./scripts/sh/setup-zephyr.sh --status"$'\n'"  ./scripts/sh/setup-zephyr.sh --ensure"
 	fi
 	eval "$(echo "${env_json}" | "${py}" -c '
 import sys, json
@@ -149,7 +144,7 @@ print("export ZPLATFORM_ENV_READY=1")
 ')"
 
 	if [[ -z "${ZEPHYR_BASE:-}" || ! -d "${ZEPHYR_BASE}" ]]; then
-		zplatform_fail "ZEPHYR_BASE not established by environment manager" "Repair the workspace first:\n  ./scripts/sh/setup-zephyr.sh --ensure\n  ./scripts/sh/setup-zephyr.sh --status"
+		zplatform_fail "ZEPHYR_BASE not established by environment manager" "Repair the workspace first:"$'\n'"  ./scripts/sh/setup-zephyr.sh --ensure"$'\n'"  ./scripts/sh/setup-zephyr.sh --status"
 	fi
 }
 
@@ -183,7 +178,7 @@ zplatform_write_fingerprint() {
 zplatform_require_cmd() {
 	local cmd="$1"
 	if ! command -v "${cmd}" >/dev/null 2>&1; then
-		zplatform_fail "required command not found: ${cmd}" "Install ${cmd} or repair the environment:\n  ./scripts/sh/setup-zephyr.sh --ensure"
+		zplatform_fail "required command not found: ${cmd}" "Install ${cmd} or repair the environment:"$'\n'"  ./scripts/sh/setup-zephyr.sh --ensure"
 	fi
 }
 
@@ -202,19 +197,19 @@ zplatform_west() {
 		verb="${1:-west}"
 		case "${verb}" in
 		build)
-			hint="Fix the compiler/CMake error shown above, then re-run the build.\n  ./scripts/sh/setup-zephyr.sh --status"
+			hint="Fix the compiler/CMake error shown above, then re-run the build."$'\n'"  ./scripts/sh/setup-zephyr.sh --status"
 			;;
 		flash)
-			hint="Check the board/probe connection, then retry flash.\n  ./scripts/sh/setup-zephyr.sh --ensure-probes"
+			hint="Check the board/probe connection, then retry flash."$'\n'"  ./scripts/sh/setup-zephyr.sh --ensure-probes"
 			;;
 		debug)
-			hint="Check the board/probe connection and runner, then retry debug (e.g. --runner jlink).\n  ./scripts/sh/setup-zephyr.sh --ensure-probes"
+			hint="Check the board/probe connection and runner, then retry debug (e.g. --runner jlink)."$'\n'"  ./scripts/sh/setup-zephyr.sh --ensure-probes"
 			;;
 		twister)
 			hint="Check the test path/board and that the repo and west workspace are on the same drive."
 			;;
 		*)
-			hint="Inspect the west output above, then retry.\n  ./scripts/sh/setup-zephyr.sh --status"
+			hint="Inspect the west output above, then retry."$'\n'"  ./scripts/sh/setup-zephyr.sh --status"
 			;;
 		esac
 		zplatform_fail "west ${verb} failed" "${hint}"
@@ -245,7 +240,7 @@ zplatform_resolve_app() {
 		;;
 	sample)
 		if [[ -z "${name}" ]]; then
-			zplatform_fail "sample name required (e.g. sample gpio)" "Pass a sample name, e.g. sample gpio\n  Run: $0 --help"
+			zplatform_fail "sample name required (e.g. sample gpio)" "Pass a sample name, e.g. sample gpio"$'\n'"  Run: $0 --help"
 		fi
 		APP_KIND="sample"
 		APP_NAME="${name}"
@@ -257,12 +252,12 @@ zplatform_resolve_app() {
 			if [[ -n "${samples}" ]]; then
 				next="Available samples: ${samples% }"
 			fi
-			zplatform_fail "sample '${name}' not found (expected ${APP_PATH})" "${next}\n  Run: $0 --help"
+			zplatform_fail "sample '${name}' not found (expected ${APP_PATH})" "${next}"$'\n'"  Run: $0 --help"
 		fi
 		;;
 	test)
 		if [[ -z "${name}" ]]; then
-			zplatform_fail "test path required" "Pass a test path under tests/, e.g. platform/smoke\n  Run: $0 --help"
+			zplatform_fail "test path required" "Pass a test path under tests/, e.g. platform/smoke"$'\n'"  Run: $0 --help"
 		fi
 		APP_KIND="test"
 		APP_NAME="${name}"
@@ -296,7 +291,7 @@ zplatform_build_dir() {
 		;;
 	sample)
 		if [[ -z "${name}" ]]; then
-			zplatform_fail "sample name required for build dir" "Pass a sample name, e.g. sample gpio\n  Run: $0 --help"
+			zplatform_fail "sample name required for build dir" "Pass a sample name, e.g. sample gpio"$'\n'"  Run: $0 --help"
 		fi
 		echo "${root}/build/${board}/sample/${name}/${cfg}"
 		;;
@@ -371,7 +366,7 @@ zplatform_remove_build() {
 	fi
 
 	if [[ -z "${board}" ]]; then
-		zplatform_fail "--board required unless --all" "Pass --board BOARD or --all\n  Run: $0 --help"
+		zplatform_fail "--board required unless --all" "Pass --board BOARD or --all"$'\n'"  Run: $0 --help"
 	fi
 
 	if [[ -z "${kind}" ]]; then
@@ -418,7 +413,7 @@ zplatform_resolve_build_dir() {
 			mapfile -t avail < <(zplatform_list_configs "${board}" "${kind}" "${name}")
 			local hint
 			hint="$(zplatform_build_hint "${board}" "${kind}" "${name}" "${cfg}")"
-			zplatform_fail "no build at ${BUILD_DIR} (available: ${avail[*]:-none})" "Build it first:\n  ${hint}"
+			zplatform_fail "no build at ${BUILD_DIR} (available: ${avail[*]:-none})" "Build it first:"$'\n'"  ${hint}"
 		fi
 		CFG="${cfg}"
 		return 0
@@ -445,7 +440,7 @@ zplatform_resolve_build_dir() {
 	if [[ "${count}" -eq 0 ]]; then
 		local hint
 		hint="$(zplatform_build_hint "${board}" "${kind}" "${name}" "default")"
-		zplatform_fail "no builds for ${kind}/${name} on ${board}" "Build it first:\n  ${hint}"
+		zplatform_fail "no builds for ${kind}/${name} on ${board}" "Build it first:"$'\n'"  ${hint}"
 	fi
 	if [[ "${count}" -eq 1 ]]; then
 		CFG="${avail[0]}"
@@ -482,7 +477,7 @@ zplatform_read_last_build() {
 	root="$(zplatform_root)"
 	meta="${root}/build/.zplatform-last-build"
 	if [[ ! -f "${meta}" ]]; then
-		zplatform_fail "no previous build metadata at ${meta}" "Build an app first, or pass demo|sample:\n  ./scripts/sh/build.sh demo --board ${ZPLATFORM_DEFAULT_BOARD}"
+		zplatform_fail "no previous build metadata at ${meta}" "Build an app first, or pass demo|sample:"$'\n'"  ./scripts/sh/build.sh demo --board ${ZPLATFORM_DEFAULT_BOARD}"
 	fi
 	# shellcheck disable=SC1090
 	source "${meta}"

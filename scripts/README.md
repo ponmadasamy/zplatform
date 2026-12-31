@@ -19,8 +19,8 @@ Help exits `0`. Usage errors print the problem plus `Run: <script> --help` and
 exit `2`. Runtime failures from the ZPlatform wrappers print `ERROR:` plus an
 actionable `Next:` step and exit `1`. Host package-manager commands inside
 `setup-zephyr` (winget, Homebrew, apt-get) are routed through that same failure
-path when they fail. Shell wrappers also expand `\n` sequences in `Next:` hints
-into real line breaks.
+path when they fail. Shell wrappers print `Next:` hints with real line breaks
+and leave interpolated path backslashes unchanged.
 
 ## Shell parity
 

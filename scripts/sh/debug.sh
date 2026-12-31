@@ -97,7 +97,7 @@ if [[ -n "${KIND}" ]]; then
 else
 	zplatform_read_last_build
 	if [[ -n "${BOARD}" && "${BOARD}" != "${board}" ]]; then
-		zplatform_fail "saved build targets ${board}; cannot use it for board ${BOARD}" "Select a ${BOARD} build explicitly:\n  ./scripts/sh/debug.sh demo --board ${BOARD}"
+		zplatform_fail "saved build targets ${board}; cannot use it for board ${BOARD}" "Select a ${BOARD} build explicitly:"$'\n'"  ./scripts/sh/debug.sh demo --board ${BOARD}"
 	fi
 	BOARD="${board}"
 	if [[ -n "${CONFIG}" && "${CONFIG}" != "${configuration}" ]]; then
@@ -106,7 +106,7 @@ else
 		BUILD_DIR="${build_dir}"
 		if [[ ! -d "${BUILD_DIR}/zephyr" ]]; then
 			hint="$(zplatform_build_hint "${BOARD}" "${kind}" "${application}" "${configuration}")"
-			zplatform_fail "last build missing at ${BUILD_DIR}" "Rebuild it first:\n  ${hint}"
+			zplatform_fail "last build missing at ${BUILD_DIR}" "Rebuild it first:"$'\n'"  ${hint}"
 		fi
 	fi
 fi
@@ -125,7 +125,7 @@ fi
 
 ELF="${BUILD_DIR}/zephyr/zephyr.elf"
 if [[ ! -f "${ELF}" ]]; then
-	zplatform_fail "ELF not found: ${ELF}" "Rebuild the app first:\n  ./scripts/sh/build.sh demo --board ${BOARD}"
+	zplatform_fail "ELF not found: ${ELF}" "Rebuild the app first:"$'\n'"  ./scripts/sh/build.sh demo --board ${BOARD}"
 fi
 
 ARGS=(-d "${BUILD_DIR}")

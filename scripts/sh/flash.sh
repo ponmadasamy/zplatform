@@ -109,7 +109,7 @@ if [[ -n "${KIND}" ]]; then
 else
 	zplatform_read_last_build
 	if [[ -n "${BOARD}" && "${BOARD}" != "${board}" ]]; then
-		zplatform_fail "saved build targets ${board}; cannot use it for board ${BOARD}" "Select a ${BOARD} build explicitly:\n  ./scripts/sh/flash.sh demo --board ${BOARD}"
+		zplatform_fail "saved build targets ${board}; cannot use it for board ${BOARD}" "Select a ${BOARD} build explicitly:"$'\n'"  ./scripts/sh/flash.sh demo --board ${BOARD}"
 	fi
 	BOARD="${board}"
 	if [[ -n "${CONFIG}" && "${CONFIG}" != "${configuration}" ]]; then
@@ -121,7 +121,7 @@ else
 		APP_DISP="${application}"
 		if [[ ! -d "${BUILD_DIR}/zephyr" ]]; then
 			hint="$(zplatform_build_hint "${BOARD}" "${kind}" "${application}" "${configuration}")"
-			zplatform_fail "last build missing at ${BUILD_DIR}" "Rebuild it first:\n  ${hint}"
+			zplatform_fail "last build missing at ${BUILD_DIR}" "Rebuild it first:"$'\n'"  ${hint}"
 		fi
 	fi
 fi

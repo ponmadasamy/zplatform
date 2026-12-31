@@ -38,7 +38,7 @@ Homebrew, then creates `.venv`. A broken leftover venv is recreated.
 
 `--ensure` stays compile-only. Debug-probe drivers are a separate layer:
 
-- `--status` also reports ST-LINK / XDS110 / SEGGER J-Link health (Windows driver state, Linux udev)
+- `--status` also reports ST-LINK / XDS110 / SEGGER J-Link health (Windows driver state, Linux udev). Linux readiness treats a vendor-wide udev rule as covering the connected probe when it grants `uaccess`, `plugdev`, or a group/other-readable `MODE`. A rule that names `idProduct` must match the connected PID.
 - `flash` / `debug` validate the required probe tools; they install the TI/ST drivers where supported
 - `--ensure-probes` prepares every supported target (`stm3210e_eval` → ST-LINK,
   `lp_cc2652rb` → XDS110, `nrf52840dk/nrf52840` → SEGGER J-Link)

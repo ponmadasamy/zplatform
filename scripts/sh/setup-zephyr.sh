@@ -76,31 +76,31 @@ install_host_python() {
 	case "${os}" in
 	MINGW*|MSYS*|CYGWIN*)
 		if ! command -v winget >/dev/null 2>&1 && ! command -v winget.exe >/dev/null 2>&1; then
-			zplatform_fail "Python >= 3.12 required and winget was not found." "Install Python 3.12 manually, open a new terminal, then re-run:\n  ./scripts/sh/setup-zephyr.sh --ensure"
+			zplatform_fail "Python >= 3.12 required and winget was not found." "Install Python 3.12 manually, open a new terminal, then re-run:"$'\n'"  ./scripts/sh/setup-zephyr.sh --ensure"
 		fi
 		if ! winget.exe install -e --id Python.Python.3.12 --scope user \
 			--accept-package-agreements --accept-source-agreements --disable-interactivity; then
-			zplatform_fail "winget failed to install Python 3.12." "Install Python 3.12 manually, open a new terminal, then re-run:\n  ./scripts/sh/setup-zephyr.sh --ensure"
+			zplatform_fail "winget failed to install Python 3.12." "Install Python 3.12 manually, open a new terminal, then re-run:"$'\n'"  ./scripts/sh/setup-zephyr.sh --ensure"
 		fi
 		refresh_windows_path
 		;;
 	Darwin)
 		if ! command -v brew >/dev/null 2>&1; then
-			zplatform_fail "Python >= 3.12 required and Homebrew was not found." "Install Homebrew + python3, then re-run:\n  ./scripts/sh/setup-zephyr.sh --ensure"
+			zplatform_fail "Python >= 3.12 required and Homebrew was not found." "Install Homebrew + python3, then re-run:"$'\n'"  ./scripts/sh/setup-zephyr.sh --ensure"
 		fi
 		if ! brew install python3; then
-			zplatform_fail "Homebrew failed to install python3." "Install python3 manually, then re-run:\n  ./scripts/sh/setup-zephyr.sh --ensure"
+			zplatform_fail "Homebrew failed to install python3." "Install python3 manually, then re-run:"$'\n'"  ./scripts/sh/setup-zephyr.sh --ensure"
 		fi
 		;;
 	*)
 		if ! command -v apt-get >/dev/null 2>&1; then
-			zplatform_fail "Python >= 3.12 required and apt-get was not found." "Install python3.12+ (and python3-venv), then re-run:\n  ./scripts/sh/setup-zephyr.sh --ensure"
+			zplatform_fail "Python >= 3.12 required and apt-get was not found." "Install python3.12+ (and python3-venv), then re-run:"$'\n'"  ./scripts/sh/setup-zephyr.sh --ensure"
 		fi
 		if ! sudo apt-get update; then
-			zplatform_fail "apt-get update failed." "Fix apt, then re-run:\n  ./scripts/sh/setup-zephyr.sh --ensure"
+			zplatform_fail "apt-get update failed." "Fix apt, then re-run:"$'\n'"  ./scripts/sh/setup-zephyr.sh --ensure"
 		fi
 		if ! sudo apt-get install -y --no-install-recommends python3 python3-venv python3-pip; then
-			zplatform_fail "apt-get failed to install Python." "Install python3.12+ (and python3-venv), then re-run:\n  ./scripts/sh/setup-zephyr.sh --ensure"
+			zplatform_fail "apt-get failed to install Python." "Install python3.12+ (and python3-venv), then re-run:"$'\n'"  ./scripts/sh/setup-zephyr.sh --ensure"
 		fi
 		;;
 	esac
@@ -200,10 +200,10 @@ elif PY="$(find_python)"; then
 elif [[ "${need_install}" -eq 1 ]]; then
 	install_host_python
 	if ! PY="$(find_python)"; then
-		zplatform_fail "Python >= 3.12 is still missing after install." "Open a new terminal so PATH updates apply, then re-run:\n  ./scripts/sh/setup-zephyr.sh --ensure"
+		zplatform_fail "Python >= 3.12 is still missing after install." "Open a new terminal so PATH updates apply, then re-run:"$'\n'"  ./scripts/sh/setup-zephyr.sh --ensure"
 	fi
 else
-	zplatform_fail "Python >= 3.12 required to bootstrap ZPlatform environment." "Install host prerequisites:\n  ./scripts/sh/setup-zephyr.sh --ensure"
+	zplatform_fail "Python >= 3.12 required to bootstrap ZPlatform environment." "Install host prerequisites:"$'\n'"  ./scripts/sh/setup-zephyr.sh --ensure"
 fi
 
 if [[ "${PY}" == "py -3.12" ]]; then

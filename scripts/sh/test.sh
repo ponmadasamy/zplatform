@@ -81,7 +81,7 @@ if [[ -n "${ZPLATFORM_WEST_WORKSPACE:-}" ]]; then
 	_repo_drv="$(printf '%s' "${ROOT}" | tr '[:upper:]' '[:lower:]' | cut -c1-2)"
 	_ws_drv="$(printf '%s' "${ZPLATFORM_WEST_WORKSPACE}" | tr '[:upper:]' '[:lower:]' | cut -c1-2)"
 	if [[ "${_repo_drv}" != "${_ws_drv}" && "${_repo_drv}" =~ ^[a-z]:$ ]]; then
-		zplatform_fail "twister cannot load tests across Windows drives.\n  repo      : ${ROOT}\n  workspace : ${ZPLATFORM_WEST_WORKSPACE}" "Put zplatform on the same drive as the west workspace, or set ZPLATFORM_WEST_WORKSPACE to a workspace on ${_repo_drv}."
+		zplatform_fail "twister cannot load tests across Windows drives."$'\n'"  repo      : ${ROOT}"$'\n'"  workspace : ${ZPLATFORM_WEST_WORKSPACE}" "Put zplatform on the same drive as the west workspace, or set ZPLATFORM_WEST_WORKSPACE to a workspace on ${_repo_drv}."
 	fi
 fi
 
@@ -99,7 +99,7 @@ if [[ ! -d "${TEST_ROOT}" ]]; then
 	if [[ -n "${available}" ]]; then
 		hint="Available tests: ${available% }"
 	fi
-	zplatform_fail "test path not found: ${TEST_ROOT}" "${hint}\n  ./scripts/sh/test.sh"
+	zplatform_fail "test path not found: ${TEST_ROOT}" "${hint}"$'\n'"  ./scripts/sh/test.sh"
 fi
 
 echo "========================================"
