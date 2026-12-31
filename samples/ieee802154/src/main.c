@@ -33,7 +33,7 @@ static const struct device *const radio_dev =
 static const struct ieee802154_radio_api *radio_api;
 
 static K_SEM_DEFINE(ed_done, 0, 1);
-static int16_t ed_rssi;
+static int16_t ed_rssi = IEEE802154_MAC_RSSI_DBM_UNDEFINED;
 static uint32_t rx_count;
 static uint8_t tx_seq;
 
