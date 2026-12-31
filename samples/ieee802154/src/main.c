@@ -33,7 +33,7 @@ static const struct device *const radio_dev =
 static const struct ieee802154_radio_api *radio_api;
 
 static K_SEM_DEFINE(ed_done, 0, 1);
-static int16_t ed_rssi;
+static int16_t ed_rssi = IEEE802154_MAC_RSSI_DBM_UNDEFINED;
 static uint32_t rx_count;
 static uint8_t tx_seq;
 
@@ -161,6 +161,10 @@ int main(void)
 		}
 		if (k_sem_take(&ed_done, K_MSEC(500)) != 0) {
 			printk("[FAIL] ED scan timeout\n");
+			return 0;
+		}
+		if (ed_rssi == IEEE802154_MAC_RSSI_DBM_UNDEFINED) {
+			printk("[FAIL] ED scan\n");
 			return 0;
 		}
 		printk("ED scan ch%u max RSSI=%d dBm\n", RADIO_CHANNEL, ed_rssi);
