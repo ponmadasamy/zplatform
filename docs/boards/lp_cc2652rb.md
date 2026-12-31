@@ -95,11 +95,24 @@ Approve the UAC prompt if asked, then unplug and replug the LaunchPad.
 
 Holding BTN-1 during reset enters the ROM serial bootloader.
 
+## IEEE 802.15.4
+
+The 2.4 GHz radio and `ieee802154` node are enabled. CC2652RB uses the
+internal BAW/HPOSC already selected in CCFG (`SET_CCFG_MODE_CONF_XOSC_FREQ=0x1`).
+
+```powershell
+.\scripts\ps1\build.ps1 sample ieee802154 -Board lp_cc2652rb
+.\scripts\ps1\flash.ps1 sample ieee802154 -Board lp_cc2652rb
+```
+
+The sample uses raw radio mode on channel 15: energy scan, then CSMA-CA TX.
+A second 802.15.4 node is required to prove over-the-air RX.
+
 ## Bring-up order
 
 1. `board_bringup`: console + `led0` + `sw0`
 2. `gpio`, `adc` (A0), `pwm` (DIO12)
-3. IEEE 802.15.4 after radio DTS is enabled
+3. `ieee802154`: radio init, ED scan, TX
 4. Full Zephyr BLE on this family is a separate track
 
 ## Out of scope for v1

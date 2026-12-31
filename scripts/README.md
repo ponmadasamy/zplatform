@@ -98,7 +98,8 @@ Existing SDK installs are never uninstalled.
 
 Kinds: `demo` | `sample <name>`. The current sample directories are
 `board_bringup`, `gpio`, `sensor`, `spi_flash`, `adc`, `pwm`, `lcd`,
-`ext_sram`, `microsd`, `lvgl`, `rtc`, `dac`, `can`, and `usb_cdc`.
+`ext_sram`, `microsd`, `lvgl`, `rtc`, `dac`, `can`, `usb_cdc`, and
+`ieee802154`.
 The build scripts resolve sample names from `samples/<name>/`.
 
 | Flag | Config | Behavior |

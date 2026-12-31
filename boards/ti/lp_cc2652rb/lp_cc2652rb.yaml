@@ -15,4 +15,5 @@ supported:
   - adc
   - pwm
   - hwinfo
+  - ieee802154
 vendor: ti
