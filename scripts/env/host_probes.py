@@ -4,8 +4,8 @@
 """Probe and flash-host helpers for ZPlatform boards.
 
 Compile bootstrap stays in host_pre.py / setup-zephyr --ensure.
-This module detects ST-LINK / XDS110 health, puts CubeProgrammer on the
-scoped PATH, and installs missing probe drivers when flash/debug asks.
+This module detects ST-LINK / XDS110 / SEGGER J-Link health, puts available
+programming tools on the scoped PATH, and installs supported probe drivers.
 """
 
 from __future__ import annotations
@@ -24,12 +24,16 @@ from pathlib import Path
 from typing import Iterable, Optional
 
 
-SUPPORTED_BOARDS = ("stm3210e_eval", "lp_cc2652rb")
+SUPPORTED_BOARDS = ("stm3210e_eval", "lp_cc2652rb", "nrf52840dk/nrf52840")
 
 BOARD_PROBES = {
     "stm3210e_eval": "stlink",
     "lp_cc2652rb": "xds110",
+    "nrf52840dk/nrf52840": "jlink",
 }
+
+JLINK_VID = "1366"
+JLINK_PIDS = {"0105", "1061"}
 
 STLINK_PIDS = {
     "3744",
@@ -69,6 +73,12 @@ def linux_udev_rules(probes: Iterable[str]) -> str:
         for pid in sorted(STLINK_PIDS):
             lines.append(
                 f'SUBSYSTEM=="usb", ATTRS{{idVendor}}=="0483", ATTRS{{idProduct}}=="{pid.lower()}", '
+                'MODE="0660", GROUP="plugdev", TAG+="uaccess"'
+            )
+    if "jlink" in wanted:
+        for pid in sorted(JLINK_PIDS):
+            lines.append(
+                f'SUBSYSTEM=="usb", ATTRS{{idVendor}}=="{JLINK_VID.lower()}", ATTRS{{idProduct}}=="{pid.lower()}", '
                 'MODE="0660", GROUP="plugdev", TAG+="uaccess"'
             )
     return "\n".join(lines) + "\n"
@@ -123,11 +133,27 @@ def probe_bin_dirs() -> list[str]:
     cube = cubeprogrammer_bin()
     if cube:
         dirs.append(str(cube))
+    jlink = jlink_bin()
+    if jlink:
+        dirs.append(str(Path(jlink).parent))
     return dirs
 
 
-def _jlink_bin() -> Optional[str]:
-    return shutil.which("JLinkExe") or shutil.which("JLink.exe") or shutil.which("JLink")
+def jlink_bin() -> Optional[str]:
+    found = shutil.which("JLinkExe") or shutil.which("JLink.exe") or shutil.which("JLink")
+    if found:
+        return found
+
+    if os.name == "nt":
+        roots = [
+            Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "SEGGER" / "JLink",
+            Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "SEGGER" / "JLink",
+        ]
+        for root in roots:
+            for candidate in (root / "JLink.exe", *root.glob("JLink_V*/JLink.exe")):
+                if candidate.is_file():
+                    return str(candidate)
+    return None
 
 
 def runner_available(runner: str, *, sdk_path: Optional[str] = None) -> bool:
@@ -139,7 +165,7 @@ def runner_available(runner: str, *, sdk_path: Optional[str] = None) -> bool:
     if name in ("stm32cubeprogrammer", "cubeprogrammer"):
         return cubeprogrammer_bin() is not None
     if name in ("jlink", "jlinkexe"):
-        return _jlink_bin() is not None
+        return jlink_bin() is not None
     return True
 
 
@@ -215,7 +241,7 @@ def _run(cmd: list[str], *, timeout: int = 60) -> subprocess.CompletedProcess[st
 def _windows_pnp_devices() -> list[UsbDevice]:
     script = (
         "Get-PnpDevice -PresentOnly | "
-        "Where-Object { $_.InstanceId -match 'VID_0451|VID_0483' } | "
+        "Where-Object { $_.InstanceId -match 'VID_0451|VID_0483|VID_1366' } | "
         "Select-Object Status,Class,FriendlyName,InstanceId,Problem | "
         "ConvertTo-Json -Compress"
     )
@@ -256,7 +282,11 @@ def _linux_usb_devices() -> list[UsbDevice]:
     devices: list[UsbDevice] = []
     for line in (proc.stdout or "").splitlines():
         lower = line.lower()
-        if "0451:bef3" in lower or "0483:" in lower:
+        if (
+            "0451:bef3" in lower
+            or "0483:" in lower
+            or any(f"{JLINK_VID.lower()}:{pid.lower()}" in lower for pid in JLINK_PIDS)
+        ):
             devices.append(
                 UsbDevice(
                     instance_id=line.strip(),
@@ -300,6 +330,20 @@ def _match_stlink(devices: Iterable[UsbDevice]) -> list[UsbDevice]:
     for dev in devices:
         name = dev.name.upper()
         if _stlink_pid(dev) or "ST-LINK" in name or "STLINK" in name:
+            out.append(dev)
+    return out
+
+
+def _match_jlink(devices: Iterable[UsbDevice]) -> list[UsbDevice]:
+    out = []
+    for dev in devices:
+        ident = dev.instance_id.upper()
+        name = dev.name.upper()
+        if any(f"VID_{JLINK_VID}&PID_{pid}" in ident for pid in JLINK_PIDS):
+            out.append(dev)
+        elif any(f"{JLINK_VID}:{pid}" in ident for pid in JLINK_PIDS):
+            out.append(dev)
+        elif "J-LINK" in name or "JLINK" in name:
             out.append(dev)
     return out
 
@@ -408,6 +452,8 @@ def _linux_udev_ready(probe: str, pid: Optional[str] = None) -> tuple[bool, str]
         return False, "udev rules installed but activation is pending"
     if probe == "xds110":
         wanted = [("0451", "bef3")]
+    elif probe == "jlink":
+        wanted = [(JLINK_VID.lower(), p.lower()) for p in sorted(JLINK_PIDS)]
     elif pid:
         wanted = [("0483", pid.lower())]
     else:
@@ -455,6 +501,45 @@ def inspect_board(board: str, *, sdk_path: Optional[str] = None) -> ProbeReport:
     devices = present_usb_devices()
     openocd = sdk_openocd_bin(sdk_path)
     cube = cubeprogrammer_bin()
+
+    if probe == "jlink":
+        matched = _match_jlink(devices)
+        connected = bool(matched)
+        if os.name == "nt":
+            driver_ok = all(d.ok for d in matched) if connected else True
+            pack = True
+        elif platform.system() == "Linux":
+            udev_ok, udev_detail = _linux_udev_ready("jlink") if connected else (True, "J-Link not connected")
+            if not shutil.which("lsusb"):
+                udev_detail = (udev_detail + "; lsusb not found").strip("; ")
+            driver_ok = udev_ok
+            pack = udev_ok
+        else:
+            driver_ok = True
+            pack = True
+            udev_detail = ""
+        runner_ok = jlink_bin() is not None or openocd is not None
+        bits = ["SEGGER J-Link connected" if connected else "SEGGER J-Link not connected"]
+        if os.name == "nt" and connected and not driver_ok:
+            bits.append("J-Link driver not healthy")
+        elif platform.system() == "Linux" and connected:
+            bits.append(udev_detail)
+        if jlink_bin():
+            bits.append("J-Link software found")
+        elif openocd:
+            bits.append("OpenOCD found (J-Link software not on PATH)")
+        else:
+            bits.append("J-Link software/OpenOCD missing")
+        return ProbeReport(
+            board=board,
+            probe=probe,
+            connected=connected,
+            driver_ok=driver_ok,
+            pack_present=pack,
+            runner_ok=runner_ok,
+            detail="; ".join(bits),
+            devices=matched,
+        )
 
     if probe == "xds110":
         matched = _match_xds110(devices)
@@ -529,7 +614,7 @@ def inspect_board(board: str, *, sdk_path: Optional[str] = None) -> ProbeReport:
         driver_ok = True
         pack = True
         udev_detail = ""
-    runner_ok = cube is not None or openocd is not None or _jlink_bin() is not None
+    runner_ok = cube is not None or openocd is not None or jlink_bin() is not None
     bits = ["ST-LINK connected" if connected else "ST-LINK not connected"]
     if os.name == "nt" and connected and not driver_ok:
         bits.append("ST-LINK driver not healthy")
@@ -541,7 +626,7 @@ def inspect_board(board: str, *, sdk_path: Optional[str] = None) -> ProbeReport:
         bits.append(f"CubeProgrammer {cube}")
     elif openocd:
         bits.append("OpenOCD found (CubeProgrammer not on PATH)")
-    elif _jlink_bin():
+    elif jlink_bin():
         bits.append("J-Link found")
     else:
         bits.append("no CubeProgrammer/OpenOCD/J-Link")
@@ -848,7 +933,8 @@ def ensure_probes(
     if selected in ("jlink", "jlinkexe"):
         if not runner_available(selected, sdk_path=sdk_path):
             die("requested runner 'jlink' is not available")
-        return reports
+        if platform.system() != "Linux":
+            return reports
 
     if os.name == "nt":
         if needs_windows_driver_install(wanted) and selected not in ("jlink", "jlinkexe"):
@@ -863,7 +949,8 @@ def ensure_probes(
             _install_linux_usbutils()
             reports = [inspect_board(board, sdk_path=sdk_path) for board in wanted]
         need_udev = any(
-            (r.probe in ("xds110", "stlink") and not r.driver_ok) for r in reports
+            (r.probe in ("xds110", "stlink", "jlink") and not r.driver_ok)
+            for r in reports
         )
         if need_udev:
             info("Installing Linux udev rules for ZPlatform probes")

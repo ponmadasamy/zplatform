@@ -4,3 +4,6 @@
 *.cmd -text
 *.bat -text
 *.ps1 text eol=crlf
+# Preserve CRLF blobs for legacy scripts to avoid whole-file renormalization diffs.
+scripts/ps1/build.ps1 -text
+scripts/ps1/flash.ps1 -text

@@ -102,6 +102,10 @@ else
 	fi
 fi
 
+if [[ -z "${RUNNER}" && "${BOARD}" == "nrf52840dk/nrf52840" ]]; then
+	RUNNER="jlink"
+fi
+
 PROBE_ARGS=(--require-flash-tools --board "${BOARD}")
 if [[ -n "${RUNNER}" ]]; then
 	PROBE_ARGS+=(--runner "${RUNNER}")

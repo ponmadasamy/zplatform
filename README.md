@@ -36,6 +36,7 @@ Do not edit `west.yml` revision independently — sync via
 |-------|-----|--------------|----------|
 | STM3210E-EVAL (default) | STM32F103ZGT6 | 1024 KiB / 96 KiB | **Not present** — ZPlatform OOT |
 | LP-CC2652RB | CC2652RB | 352 KiB / 80 KiB | **Not present** — ZPlatform OOT |
+| nRF52840-DK | nRF52840 | 1024 KiB / 256 KiB | Zephyr upstream (`nrf52840dk/nrf52840`) |
 
 ## Quick start
 
@@ -92,6 +93,18 @@ Board notes, CCFG (BAW / LF RCOSC), and pin map:
 [`docs/boards/lp_cc2652rb.md`](docs/boards/lp_cc2652rb.md).
 Default board remains `stm3210e_eval`.
 
+## nRF52840-DK
+
+```powershell
+.\scripts\ps1\build.ps1 sample board_bringup -Board nrf52840dk/nrf52840
+.\scripts\ps1\build.ps1 sample ieee802154_peer -Board nrf52840dk/nrf52840
+.\scripts\ps1\build.ps1 demo -Board nrf52840dk/nrf52840
+```
+
+The DK uses Zephyr's upstream board definition and onboard J-Link. Board notes,
+supported samples, and the 802.15.4 peer-test procedure:
+[`docs/boards/nrf52840dk.md`](docs/boards/nrf52840dk.md).
+
 ## Repository layout
 
 ```text
@@ -99,7 +112,7 @@ zplatform/
 ├── config/toolchain.yml       # environment lock (authoritative)
 ├── boards/st/stm3210e_eval/   # OOT board support
 ├── boards/ti/lp_cc2652rb/     # OOT board support
-├── demo/<board>/              # per-board full showcase
+├── demo/<board>/              # per-board full showcase (including upstream boards)
 ├── samples/                   # shared samples (DT / Kconfig gated)
 ├── lib/                       # platform services
 ├── drivers/                   # out-of-tree Zephyr drivers
@@ -122,6 +135,7 @@ zplatform/
 - [Architecture](docs/architecture/platform.md)
 - [STM3210E-EVAL](docs/boards/stm3210e_eval.md)
 - [LP-CC2652RB](docs/boards/lp_cc2652rb.md)
+- [nRF52840-DK](docs/boards/nrf52840dk.md)
 - [Debugging](docs/debugging/README.md)
 - [Testing](docs/testing/README.md)
 

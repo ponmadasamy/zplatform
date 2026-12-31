@@ -6,6 +6,7 @@ tests:
     platform_allow:
       - stm3210e_eval
       - lp_cc2652rb
+      - nrf52840dk/nrf52840
     harness: console
     harness_config:
       type: multi_line

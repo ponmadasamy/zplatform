@@ -98,7 +98,8 @@ Existing SDK installs are never uninstalled.
 
 Kinds: `demo` | `sample <name>`. The current sample directories are
 `board_bringup`, `gpio`, `sensor`, `spi_flash`, `adc`, `pwm`, `lcd`,
-`ext_sram`, `microsd`, `lvgl`, `rtc`, `dac`, `can`, and `usb_cdc`.
+`ext_sram`, `microsd`, `lvgl`, `rtc`, `dac`, `can`, `usb_cdc`, and
+`ieee802154_peer`.
 The build scripts resolve sample names from `samples/<name>/`.
 
 | Flag | Config | Behavior |
@@ -116,6 +117,9 @@ The build scripts resolve sample names from `samples/<name>/`.
 .\scripts\ps1\build.ps1 demo -Board stm3210e_eval -Mcuboot
 .\scripts\ps1\build.ps1 demo -Board stm3210e_eval -Clean
 .\scripts\ps1\build.ps1 sample gpio -Board stm3210e_eval
+.\scripts\ps1\build.ps1 sample board_bringup -Board nrf52840dk/nrf52840
+.\scripts\ps1\build.ps1 sample ieee802154_peer -Board nrf52840dk/nrf52840
+.\scripts\ps1\build.ps1 demo -Board nrf52840dk/nrf52840
 .\scripts\ps1\profile.ps1 demo -Board stm3210e_eval
 ```
 
@@ -223,8 +227,12 @@ scripts\cmd\clean.cmd demo --config default
 
 Never rebuild. Select `demo` or `sample <name>` + `-Config` / `--config`, or
 omit args to use last build. Resolves the board first, then ensures that
-board's probe (STM3210E-EVAL: ST-LINK on CN9; LP-CC2652RB: onboard XDS110).
-Missing Windows probe drivers trigger an elevated install.
+board's probe (STM3210E-EVAL: ST-LINK on CN9; LP-CC2652RB: onboard XDS110;
+nRF52840-DK: onboard SEGGER J-Link).
+Missing Windows ST-LINK / XDS110 probe drivers trigger an elevated install.
+For nRF52840-DK, install SEGGER J-Link Software separately; flash/debug use
+J-Link by default for `nrf52840dk/nrf52840` and detect its standard Windows
+install path.
 
 ```powershell
 .\scripts\ps1\flash.ps1 demo -Config default
@@ -238,6 +246,7 @@ Missing Windows probe drivers trigger an elevated install.
 .\scripts\ps1\debug.ps1 demo -Config default
 .\scripts\ps1\debug.ps1 demo -Config mcuboot
 .\scripts\ps1\debug.ps1 sample board_bringup -Config default
+.\scripts\ps1\debug.ps1 demo -Board nrf52840dk/nrf52840
 .\scripts\ps1\debug.ps1
 ```
 

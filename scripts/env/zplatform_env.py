@@ -45,6 +45,7 @@ try:
         elevate_windows_probe_install,
         ensure_probes,
         install_windows_probe_drivers,
+        jlink_bin,
         needs_windows_driver_install,
         windows_is_admin,
         print_probe_status,
@@ -64,6 +65,7 @@ except ImportError:  # imported as scripts.env.host_pre
         elevate_windows_probe_install,
         ensure_probes,
         install_windows_probe_drivers,
+        jlink_bin,
         needs_windows_driver_install,
         windows_is_admin,
         print_probe_status,
@@ -931,9 +933,9 @@ def check_flash_tools() -> dict[str, ToolStatus]:
         ),
         "JLinkExe": ToolStatus(
             "JLinkExe", False,
-            bool(which("JLinkExe") or which("JLink.exe")),
-            "found" if (which("JLinkExe") or which("JLink.exe")) else "not found",
-            which("JLinkExe") or which("JLink.exe"),
+            bool(jlink_bin()),
+            jlink_bin() or "not found",
+            jlink_bin(),
         ),
     }
 

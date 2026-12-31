@@ -20,3 +20,9 @@ The STM3210E-EVAL board DTS already provides channel 14 (RV1).
 | Vref | 3.3 V (board) |
 
 Turn RV1 while the sample loops to see raw / mV change.
+
+## nRF52840-DK (A0)
+
+`nrf52840dk_nrf52840.overlay` maps the sample's `zephyr,user` channel to
+SAADC AIN1 on P0.03 (Arduino A0). The sample prints raw counts and converted
+millivolts while it runs.

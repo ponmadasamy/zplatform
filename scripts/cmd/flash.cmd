@@ -101,6 +101,8 @@ if defined KIND (
   if not exist "!BUILD_DIR!\zephyr" goto last_build_missing
 )
 
+if not defined RUNNER if /i "!BOARD!"=="nrf52840dk/nrf52840" set "RUNNER=jlink"
+
 if defined RUNNER (
   "%ZPLATFORM_PY%" "%ZPLATFORM_ENV_PY%" --require-flash-tools --board !BOARD! --runner !RUNNER!
 ) else (

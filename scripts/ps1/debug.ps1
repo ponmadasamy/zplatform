@@ -23,9 +23,9 @@ Usage:
   Never rebuilds - attaches GDB to an existing ELF.
   Pick the same -Config you built (default vs mcuboot use different load addresses).
 
-  Default runner is OpenOCD. On Windows this script starts OpenOCD, waits until
-  the GDB port is listening, then launches GDB (avoids a west race that drops
-  the remote link).
+  Default runner follows the board; nrf52840dk/nrf52840 uses J-Link.
+  For OpenOCD, Windows starts the server, waits until the GDB port is listening,
+  then launches GDB (avoids a west race that drops the remote link).
 
   STM3210E-EVAL + STLINK-V3MINI:
   - If Tamper put the MCU in STANDBY, press Wakeup (or flash again) before debug.
@@ -161,6 +161,10 @@ if ($Kind) {
             throw "last build missing at $buildDir - rebuild or pass demo|sample -Config"
         }
     }
+}
+
+if (-not $Runner -and $Board -eq "nrf52840dk/nrf52840") {
+    $Runner = "jlink"
 }
 
 $probeArgs = @("--require-flash-tools", "--board", $Board)

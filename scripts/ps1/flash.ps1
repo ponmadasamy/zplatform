@@ -73,6 +73,10 @@ if ($Kind) {
     }
 }
 
+if (-not $Runner -and $Board -eq "nrf52840dk/nrf52840") {
+    $Runner = "jlink"
+}
+
 $probeArgs = @("--require-flash-tools", "--board", $Board)
 if ($Runner) { $probeArgs += @("--runner", $Runner) }
 & (Get-ZPlatformVenvPython) $script:ZPlatformEnvPy @probeArgs

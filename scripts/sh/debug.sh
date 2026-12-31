@@ -88,6 +88,10 @@ else
 	fi
 fi
 
+if [[ -z "${RUNNER}" && "${BOARD}" == "nrf52840dk/nrf52840" ]]; then
+	RUNNER="jlink"
+fi
+
 ROOT_PY="$(zplatform_venv_python)"
 ROOT="$(zplatform_root)"
 PROBE_ARGS=(--require-flash-tools --board "${BOARD}")

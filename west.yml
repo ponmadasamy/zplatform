@@ -22,6 +22,7 @@ manifest:
           - cmsis_6
           - hal_stm32
           - hal_ti
+          - hal_nordic
           - mcuboot
           - mbedtls
           - tf-psa-crypto

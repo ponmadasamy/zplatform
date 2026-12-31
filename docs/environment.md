@@ -38,14 +38,16 @@ Homebrew, then creates `.venv`. A broken leftover venv is recreated.
 
 `--ensure` stays compile-only. Debug-probe drivers are a separate layer:
 
-- `--status` also reports ST-LINK / XDS110 health (Windows Code 28, Linux udev)
-- `flash` / `debug` install the missing probe pack for the board being programmed
+- `--status` also reports ST-LINK / XDS110 / SEGGER J-Link health (Windows driver state, Linux udev)
+- `flash` / `debug` validate the required probe tools; they install the TI/ST drivers where supported
 - `--ensure-probes` prepares every supported target (`stm3210e_eval` → ST-LINK,
-  `lp_cc2652rb` → XDS110)
+  `lp_cc2652rb` → XDS110, `nrf52840dk/nrf52840` → SEGGER J-Link)
 
 Windows XDS110 drivers come from the TI EMUPack (not full CCS). Driver bind
 needs elevation; the scripts request UAC, then you may need to unplug and
-replug the probe. CubeProgrammer is discovered under
+replug the probe. The nRF52840-DK uses SEGGER J-Link software, which must be
+installed separately; the standard Windows install path is detected or it can
+be added to `PATH`. CubeProgrammer is discovered under
 `C:\Program Files\STMicroelectronics\STM32Cube\STM32CubeProgrammer\bin`
 even when it is not on the user PATH.
 
