@@ -432,6 +432,9 @@ def _udev_rule_grants(text: str, vendor: str, pid: str) -> bool:
         if not line:
             continue
         compact = "".join(line.split())
+        # Accept vendor-wide udev grants first (e.g., "idvendor==\"segger\"") before product-specific
+        if f'idvendor}}=="{vendor}"' in compact and 'tag+="uaccess"' in compact:
+            return True
         if vendor_token not in compact or pid_token not in compact:
             continue
         if 'tag+="uaccess"' in compact or 'tag="uaccess"' in compact:

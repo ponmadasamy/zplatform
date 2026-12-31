@@ -84,12 +84,13 @@ goto parse
 
 :parse
 if "%~1"=="" goto after_kind
+rem Check %~2 BEFORE shifting to avoid --all regression
 if /i "%~1"=="--board" (
-  set "BOARD=%~2"
   if not defined BOARD (
     echo ERROR: --board requires a board name 1>&2
     goto usage_error
   )
+  set "BOARD=%~2"
   if /i "!BOARD:~0,2!"=="--" (
     echo ERROR: --board requires a board name 1>&2
     goto usage_error
@@ -99,11 +100,11 @@ if /i "%~1"=="--board" (
   goto parse
 )
 if /i "%~1"=="--config" (
-  set "CFG=%~2"
   if not defined CFG (
     echo ERROR: --config requires a config name 1>&2
     goto usage_error
   )
+  set "CFG=%~2"
   if /i "!CFG:~0,2!"=="--" (
     echo ERROR: --config requires a config name 1>&2
     goto usage_error
