@@ -14,10 +14,12 @@
 #include <zephyr/net/ieee802154_radio.h>
 #include <zephyr/net/ieee802154_pkt.h>
 
-#define RADIO_CHANNEL 15
-#define ED_SCAN_MS    8
-#define PAN_ID        0x2A2A
-#define SHORT_ADDR    0xC252
+#define RADIO_CHANNEL    15
+#define ED_SCAN_MS       8
+#define PAN_ID           0x2A2A
+#define SHORT_ADDR       0xC252
+#define TX_RETRY_COUNT   5
+#define TX_RETRY_DELAY_MS 20
 
 #if !DT_HAS_CHOSEN(zephyr_ieee802154)
 int main(void)
@@ -76,7 +78,7 @@ static int resume_rx(uint16_t channel)
 	return radio_api->set_channel(radio_dev, channel);
 }
 
-static int transmit_probe(void)
+static int transmit_once(uint8_t seq)
 {
 	struct net_pkt *pkt;
 	/* Data, dest short broadcast, no source address. FCS is added by HW. */
@@ -89,7 +91,7 @@ static int transmit_probe(void)
 	};
 	int ret;
 
-	frame[2] = tx_seq++;
+	frame[2] = seq;
 	pkt = net_pkt_alloc_with_buffer(NULL, sizeof(frame),
 					NET_AF_UNSPEC, 0, K_MSEC(100));
 	if (pkt == NULL) {
@@ -104,6 +106,30 @@ static int transmit_probe(void)
 	ret = radio_api->tx(radio_dev, IEEE802154_TX_MODE_CSMA_CA,
 			    pkt, pkt->buffer);
 	net_pkt_unref(pkt);
+	return ret;
+}
+
+static int transmit_probe(void)
+{
+	uint8_t seq = tx_seq++;
+	int ret = -EIO;
+
+	/*
+	 * The CC2652 driver reports CSMA channel-access failure as -EIO.
+	 * Retry the same sequence after a short gap so a busy 2.4 GHz
+	 * window does not drop the periodic probe.
+	 */
+	for (int attempt = 0; attempt < TX_RETRY_COUNT; attempt++) {
+		ret = transmit_once(seq);
+		if (ret == 0) {
+			return 0;
+		}
+		if (ret == -ENOMEM) {
+			return ret;
+		}
+		k_msleep(TX_RETRY_DELAY_MS * (attempt + 1));
+	}
+
 	return ret;
 }
 
@@ -199,6 +225,8 @@ int main(void)
 			tx_passed = true;
 			printk("[PASS] radio ch%u ED=%d TX ok\n",
 			       RADIO_CHANNEL, ed_rssi);
+		} else {
+			printk("[PASS] TX seq=%u\n", (uint8_t)(tx_seq - 1));
 		}
 		printk("rx_count=%u\n", rx_count);
 	}

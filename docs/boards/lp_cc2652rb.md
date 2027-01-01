@@ -107,7 +107,10 @@ internal BAW/HPOSC already selected in CCFG (`SET_CCFG_MODE_CONF_XOSC_FREQ=0x1`)
 ```
 
 The sample uses raw radio mode on channel 15: energy scan, then CSMA-CA TX.
-A second 802.15.4 node is required to prove over-the-air RX.
+The TI driver reports a busy-channel CSMA failure as `-EIO`. The sample
+retries that probe and raises the CC2652 CSMA backoff/attempt counts so a
+short busy window does not drop the periodic TX. A second 802.15.4 node is
+required to prove over-the-air RX.
 
 ## SPI flash
 
