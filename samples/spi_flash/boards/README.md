@@ -20,3 +20,13 @@ Source code gates on `DT_HAS_COMPAT_STATUS_OKAY(jedec_spi_nor)`, not
 | Jumper | **JP3** must select serial Flash MISO (UM0455) |
 
 Expected JEDEC ID: `20 20 17`.
+
+## LP-CC2652RB (MX25R8035F)
+
+| Item | Value |
+|------|-------|
+| Part | MX25R8035F, 8 Mbit |
+| Bus | SSI0 — DIO10 SCK, DIO8 MISO, DIO9 MOSI |
+| CS | DIO20 (onboard flash CS; header CS remains DIO11) |
+
+Expected JEDEC ID: `c2 28 14`.

@@ -47,7 +47,8 @@ These macros are set from the ZPlatform module `CMakeLists.txt` when
 | BTN-1 | 13 | `sw0`; also ROM bootloader backdoor |
 | BTN-2 | 14 | `sw1` |
 | I2C SCL / SDA | 4 / 5 | |
-| SPI MISO / MOSI / CLK / CS | 8 / 9 / 10 / 11 | |
+| SPI MISO / MOSI / CLK / CS | 8 / 9 / 10 / 11 | Header CS is DIO11 |
+| Flash CS | 20 | Onboard MX25R8035F |
 | PWM1 header | 12 | `pwm-led0` via GPT0 |
 | A0 | 23 | ADC channel `0x0C` |
 
@@ -108,12 +109,25 @@ internal BAW/HPOSC already selected in CCFG (`SET_CCFG_MODE_CONF_XOSC_FREQ=0x1`)
 The sample uses raw radio mode on channel 15: energy scan, then CSMA-CA TX.
 A second 802.15.4 node is required to prove over-the-air RX.
 
+## SPI flash
+
+The LaunchPad carries an onboard Macronix MX25R8035F (8 Mbit) on SSI0.
+Chip select is DIO20. Header SPI CS remains DIO11.
+
+```powershell
+.\scripts\ps1\build.ps1 sample spi_flash -Board lp_cc2652rb
+.\scripts\ps1\flash.ps1 sample spi_flash -Board lp_cc2652rb
+```
+
+The sample reads the JEDEC ID. Expected value: `c2 28 14`.
+
 ## Bring-up order
 
 1. `board_bringup`: console + `led0` + `sw0`
 2. `gpio`, `adc` (A0), `pwm` (DIO12)
 3. `ieee802154`: radio init, ED scan, TX
-4. Full Zephyr BLE on this family is a separate track
+4. `spi_flash`: onboard MX25R8035F JEDEC ID
+5. Full Zephyr BLE on this family is a separate track
 
 ## Out of scope for v1
 
