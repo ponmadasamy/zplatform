@@ -132,7 +132,7 @@
 		size = <DT_SIZE_M(8)>; /* 8 Mbit = 1 MiB */
 		has-dpd;
 		dpd-wakeup-sequence = <30000 20 35000>;
-		t-enter-dpd = <0>;
+		t-enter-dpd = <10000>;
 		mxicy,mx25r-power-mode = "low-power";
 	};
 };
